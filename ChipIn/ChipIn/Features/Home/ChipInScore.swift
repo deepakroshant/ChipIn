@@ -226,16 +226,17 @@ struct ScoreBadgeView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             showDetail = true
         } label: {
-            Text("\(sd.score)")
-                .font(.system(size: 14, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .monospacedDigit()
-                .padding(.horizontal, 13)
-                .padding(.vertical, 7)
-                .background {
-                    Capsule().fill(sd.tier.color.opacity(0.28))
-                }
-                .overlay(Capsule().strokeBorder(sd.tier.color, lineWidth: 1.5))
+            ZStack {
+                Circle()
+                    .fill(sd.tier.color.opacity(0.22))
+                Circle()
+                    .strokeBorder(sd.tier.color, lineWidth: 1.5)
+                Text("\(sd.score)")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+            }
+            .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showDetail) {
