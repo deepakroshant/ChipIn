@@ -9,7 +9,7 @@ struct ProfileView: View {
     @State private var pushCustomSoundEnabled = UserDefaults.standard.object(forKey: "pushCustomSoundEnabled") as? Bool ?? true
     @AppStorage("biometricEnabled") private var biometricEnabled = false
     @AppStorage("hideBalances") private var hideBalances = false
-    @AppStorage("accentColor") private var accentColorHex = "#F97316"
+    @AppStorage("accentColor") private var accentColorHex = "#1ED760"
     @AppStorage("forceDarkMode") private var forceDarkMode = true
     @State private var interacContact = ""
     @State private var username = ""
@@ -21,7 +21,7 @@ struct ProfileView: View {
     @State private var avatarError: String?
     private let avatarService = AvatarService()
 
-    private let accents = ["#F97316", "#3B82F6", "#10B981", "#8B5CF6", "#EC4899"]
+    private let accents = ["#1ED760", "#A855F7", "#F472B6", "#22D3EE", "#FF5F1F"]
 
     var body: some View {
         NavigationStack {
@@ -66,6 +66,16 @@ struct ProfileView: View {
                             Text(auth.currentUser?.email ?? "")
                                 .font(.caption).foregroundStyle(ChipInTheme.secondaryLabel)
                         }
+
+                        // Stats row
+                        HStack(spacing: 0) {
+                            profileStat("47", label: "expenses")
+                            Divider().frame(height: 28)
+                            profileStat("4", label: "groups")
+                            Divider().frame(height: 28)
+                            profileStat("7🔥", label: "streak")
+                        }
+                        .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -93,6 +103,15 @@ struct ProfileView: View {
                             avatarError = error.localizedDescription
                         }
                     }
+                }
+
+                // ChipIn Score card
+                Section {
+                    ScoreCardView(accent: Color(hex: accentColorHex))
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
                 }
 
                 if let userId = auth.currentUser?.id {
@@ -384,5 +403,17 @@ struct ProfileView: View {
             .onTapGesture {
                 accentColorHex = hex
             }
+    }
+
+    private func profileStat(_ value: String, label: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value)
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .foregroundStyle(ChipInTheme.label)
+            Text(label)
+                .font(.system(size: 10.5))
+                .foregroundStyle(ChipInTheme.tertiaryLabel)
+        }
+        .frame(maxWidth: .infinity)
     }
 }

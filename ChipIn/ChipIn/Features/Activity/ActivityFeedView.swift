@@ -3,6 +3,24 @@ import SwiftUI
 struct ActivityFeedView: View {
     @Environment(AuthManager.self) var auth
     @State private var vm = ActivityFeedViewModel()
+    @State private var activeFilter: ActivityFilter = .all
+    @AppStorage("accentColor") private var accentColorHex = "#1ED760"
+
+    private var accent: Color { Color(hex: accentColorHex) }
+
+    private var filteredItems: [ActivityItem] {
+        switch activeFilter {
+        case .all:      return vm.items
+        case .expenses: return vm.items.filter {
+            if case .expenseAdded = $0.kind { return true }
+            return false
+        }
+        case .payments: return vm.items.filter {
+            if case .settled = $0.kind { return true }
+            return false
+        }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -17,21 +35,34 @@ struct ActivityFeedView: View {
                         }
                     }
                     .padding(.top, 8)
-                } else if vm.items.isEmpty {
+                } else if filteredItems.isEmpty {
                     emptyState
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(vm.items) { item in
-                                ActivityRow(item: item)
-                                    .padding(.horizontal)
-                                    .padding(.vertical, 12)
-                                Divider()
-                                    .background(ChipInTheme.elevated)
-                                    .padding(.leading, 68)
+                        VStack(spacing: 0) {
+                            // Filter pills
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(ActivityFilter.allCases, id: \.self) { f in
+                                        filterPill(f)
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                            }
+
+                            LazyVStack(spacing: 0) {
+                                ForEach(filteredItems) { item in
+                                    ActivityRow(item: item)
+                                        .padding(.horizontal)
+                                        .padding(.vertical, 12)
+                                    Divider()
+                                        .background(ChipInTheme.elevated)
+                                        .padding(.leading, 68)
+                                }
                             }
                         }
-                        .padding(.vertical, 8)
+                        .padding(.bottom, 8)
                     }
                     .refreshable {
                         if let id = auth.currentUser?.id { await vm.load(currentUserId: id) }
@@ -39,7 +70,7 @@ struct ActivityFeedView: View {
                 }
             }
             .navigationTitle("Activity")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbarBackground(ChipInTheme.surfaceHeader, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -52,6 +83,27 @@ struct ActivityFeedView: View {
                 }
             }
         }
+    }
+
+    private func filterPill(_ filter: ActivityFilter) -> some View {
+        let isActive = activeFilter == filter
+        return Button {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                activeFilter = filter
+            }
+        } label: {
+            Text(filter.label)
+                .font(.system(size: 13, weight: isActive ? .semibold : .regular))
+                .foregroundStyle(isActive ? accent : ChipInTheme.secondaryLabel)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 7)
+                .background(isActive ? accent.opacity(0.18) : ChipInTheme.elevated)
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(isActive ? accent.opacity(0.4) : Color.clear, lineWidth: 1))
+                .scaleEffect(isActive ? 1.04 : 1.0)
+                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isActive)
+        }
+        .buttonStyle(.plain)
     }
 
     private var emptyState: some View {
@@ -144,6 +196,20 @@ private struct ActivityRow: View {
         switch item.kind {
         case .settled: return ChipInTheme.success
         default: return ChipInTheme.label
+        }
+    }
+}
+
+// MARK: - Filter enum
+
+enum ActivityFilter: CaseIterable {
+    case all, expenses, payments
+
+    var label: String {
+        switch self {
+        case .all:      return "All"
+        case .expenses: return "Expenses"
+        case .payments: return "Payments"
         }
     }
 }

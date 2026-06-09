@@ -1,33 +1,32 @@
 import SwiftUI
 import UIKit
 
-/// Central palette — Emerald Obsidian (design-reference/emerald-obsidian).
+/// Central palette — Spotify Dark / "Liquid Dark" redesign.
 enum ChipInTheme {
-    /// User-chosen accent from Profile (`accentColor` in UserDefaults). Defaults to orange.
+    /// User-chosen accent from Profile (`accentColor` in UserDefaults). Defaults to electric green.
     private static var accentHex: String {
-        UserDefaults.standard.string(forKey: "accentColor") ?? "#F97316"
+        UserDefaults.standard.string(forKey: "accentColor") ?? "#1ED760"
     }
 
-    static let background = Color(hex: "#0E0E10")
-    static let surfaceHeader = Color(hex: "#1B1B1D")
-    /// Material 3 surface-container
-    static let card = Color(hex: "#201F21")
-    static let elevated = Color(hex: "#2A2A2C")
+    static let background = Color(hex: "#0C0C0C")
+    static let surfaceHeader = Color(hex: "#141414")
+    static let card = Color(hex: "#1C1C1C")
+    static let elevated = Color(hex: "#272727")
+    static let pressed = Color(hex: "#313131")
     static let surfaceContainerHighest = Color(hex: "#353437")
-    static let surfaceTabBar = Color(hex: "#353437")
+    static let surfaceTabBar = Color(hex: "#0A0A0A")
     static var accent: Color { Color(hex: accentHex) }
-    static let tertiary = Color(hex: "#FFB95F")
-    /// Stitch secondary / mint — positive balances & “you’re owed”
-    static let success = Color(hex: "#4EDEA3")
-    static let danger = Color(hex: "#FCA5A5")
-    /// On-primary for text on orange / gradient CTAs
-    static let onPrimary = Color(hex: "#532200")
-    /// M3 on-surface-variant
-    static let onSurfaceVariant = Color(hex: "#DDC1B3")
-    /// Primary text — near-white for WCAG on dark surfaces.
-    static let label = Color(hex: "#E5E1E4")
-    static let secondaryLabel = Color(red: 0.82, green: 0.82, blue: 0.86)
-    static let tertiaryLabel = Color(red: 0.62, green: 0.62, blue: 0.68)
+    static let tertiary = Color(hex: "#FBBF24")
+    /// Electric green — positive balances & "you're owed"
+    static let success = Color(hex: "#1ED760")
+    static let danger = Color(hex: "#FF453A")
+    /// On-primary for text on accent CTAs
+    static let onPrimary = Color(hex: "#000000")
+    static let onSurfaceVariant = Color(hex: "#B3B3B3")
+    /// Primary text
+    static let label = Color(hex: "#FFFFFF")
+    static let secondaryLabel = Color(hex: "#B3B3B3")
+    static let tertiaryLabel = Color(hex: "#535353")
 
     // Gradients (follow user accent)
     static var accentGradient: LinearGradient {
@@ -45,7 +44,7 @@ enum ChipInTheme {
         )
     }
     static let heroGradient = LinearGradient(
-        colors: [Color(hex: "#1A1A1E"), Color(hex: "#0E0E10")],
+        colors: [Color(hex: "#1A1A1A"), Color(hex: "#0C0C0C")],
         startPoint: .top, endPoint: .bottom
     )
 
@@ -60,10 +59,10 @@ enum ChipInTheme {
     static let spring: Animation = .spring(response: 0.35, dampingFraction: 0.72)
     static let easeDefault: Animation = .easeInOut(duration: 0.2)
 
-    // Avatar colors (deterministic by index)
+    // Avatar colors (deterministic by index) — matches design palette
     static let avatarColors: [Color] = [
-        Color(hex: "#FF8C42"), Color(hex: "#3B82F6"), Color(hex: "#10B981"),
-        Color(hex: "#8B5CF6"), Color(hex: "#EC4899"), Color(hex: "#FBBF24")
+        Color(hex: "#1ED760"), Color(hex: "#A855F7"), Color(hex: "#F472B6"),
+        Color(hex: "#22D3EE"), Color(hex: "#FBBF24"), Color(hex: "#FF5F1F")
     ]
     static func avatarColor(for name: String) -> Color {
         let index = abs(name.unicodeScalars.reduce(0) { $0 + Int($1.value) }) % avatarColors.count
@@ -85,11 +84,11 @@ extension View {
 
 enum ChipInNavigationAppearance {
     static func apply() {
-        let header = UIColor(red: 27 / 255, green: 27 / 255, blue: 29 / 255, alpha: 1)
-        let tabBg = UIColor(red: 53 / 255, green: 52 / 255, blue: 55 / 255, alpha: 1)
-        let muted = UIColor(red: 0.87, green: 0.76, blue: 0.70, alpha: 1)
-        let hex = UserDefaults.standard.string(forKey: "accentColor") ?? "#F97316"
-        let accent = UIColor(chipInHex: hex) ?? UIColor(red: 249 / 255, green: 115 / 255, blue: 22 / 255, alpha: 1)
+        let header = UIColor(red: 20 / 255, green: 20 / 255, blue: 20 / 255, alpha: 1)
+        let tabBg = UIColor(red: 10 / 255, green: 10 / 255, blue: 10 / 255, alpha: 0.96)
+        let muted = UIColor(red: 0.33, green: 0.33, blue: 0.33, alpha: 1)
+        let hex = UserDefaults.standard.string(forKey: "accentColor") ?? "#1ED760"
+        let accent = UIColor(chipInHex: hex) ?? UIColor(red: 30 / 255, green: 215 / 255, blue: 96 / 255, alpha: 1)
 
         let nav = UINavigationBarAppearance()
         nav.configureWithOpaqueBackground()

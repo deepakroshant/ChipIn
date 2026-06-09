@@ -10,7 +10,7 @@ struct ChipInApp: App {
     @AppStorage("forceDarkMode") private var forceDark = true
     @AppStorage("biometricEnabled") private var biometricEnabled = false
     /// Binds SwiftUI to accent changes from Profile so `ChipInTheme.accent` refreshes everywhere.
-    @AppStorage("accentColor") private var accentColorHex = "#F97316"
+    @AppStorage("accentColor") private var accentColorHex = "#1ED760"
 
     init() {
         UserDefaults.standard.register(defaults: [
@@ -20,7 +20,7 @@ struct ChipInApp: App {
             "biometricEnabled": false,
             "hideBalances": false,
             "onboardingComplete": false,
-            "accentColor": "#F97316",
+            "accentColor": "#1ED760",
         ])
         ChipInNavigationAppearance.apply()
     }

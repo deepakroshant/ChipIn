@@ -8,36 +8,26 @@ struct ContentView: View {
     @State private var lastForegroundRefresh = Date.distantPast
     @Environment(AuthManager.self) var auth
     @Bindable private var toast = ToastManager.shared
-    /// Keeps TabView `.tint` and the tab bar in sync when Profile accent changes (UIKit appearance alone can lag).
-    @AppStorage("accentColor") private var accentColorHex = "#F97316"
+    @AppStorage("accentColor") private var accentColorHex = "#1ED760"
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            HomeView(showAddExpense: $showAddExpense)
-                .tabItem { Label("Home", systemImage: "house.fill") }
-                .tag(0)
+        ZStack(alignment: .bottom) {
+            // Screen content — @ViewBuilder property avoids Group+modifier issues
+            currentScreen
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Push content above the custom tab bar
+                .safeAreaInset(edge: .bottom) {
+                    Color.clear.frame(height: 60)
+                }
 
-            ActivityFeedView()
-                .environment(auth)
-                .tabItem { Label("Activity", systemImage: "bell.fill") }
-                .tag(1)
-
-            GroupsView()
-                .tabItem { Label("Groups", systemImage: "person.3.fill") }
-                .tag(2)
-
-            InsightsView()
-                .tabItem { Label("Insights", systemImage: "chart.bar.fill") }
-                .tag(3)
-
-            SearchView()
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                .tag(4)
+            // Custom Spotify-style tab bar
+            CITabBar(
+                selectedTab: $selectedTab,
+                onAdd: { showAddExpense = true },
+                accent: Color(hex: accentColorHex)
+            )
         }
-        .tint(Color(hex: accentColorHex))
-        .toolbarBackground(ChipInTheme.surfaceTabBar.opacity(0.92), for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
-        .toolbarColorScheme(.dark, for: .tabBar)
+        .ignoresSafeArea(.keyboard)
         .onChange(of: accentColorHex) { _, _ in
             ChipInNavigationAppearance.apply()
         }
@@ -72,5 +62,117 @@ struct ContentView: View {
             lastForegroundRefresh = now
             NotificationCenter.default.post(name: .dataDidUpdate, object: nil)
         }
+    }
+
+    @ViewBuilder
+    private var currentScreen: some View {
+        switch selectedTab {
+        case 0:
+            HomeView(showAddExpense: $showAddExpense)
+        case 1:
+            ActivityFeedView()
+                .environment(auth)
+        case 2:
+            GroupsView()
+                .environment(auth)
+        case 3:
+            InsightsView()
+                .environment(auth)
+        default:
+            ProfileView()
+                .environment(auth)
+        }
+    }
+}
+
+// MARK: - Custom Tab Bar
+
+private struct CITabBar: View {
+    @Binding var selectedTab: Int
+    let onAdd: () -> Void
+    let accent: Color
+
+    private struct TabItem {
+        let tag: Int
+        let icon: String
+        let label: String
+    }
+
+    private let leftTabs  = [TabItem(tag: 0, icon: "house.fill",    label: "Home"),
+                              TabItem(tag: 1, icon: "bell.fill",     label: "Activity")]
+    private let rightTabs = [TabItem(tag: 2, icon: "person.3.fill", label: "Groups"),
+                              TabItem(tag: 3, icon: "chart.bar.fill", label: "Insights")]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Top separator
+            Rectangle()
+                .fill(Color.white.opacity(0.07))
+                .frame(height: 0.5)
+
+            HStack(alignment: .center, spacing: 0) {
+                // Left tabs
+                ForEach(leftTabs, id: \.tag) { tab in
+                    tabButton(tab)
+                }
+
+                // Center FAB
+                fabButton
+
+                // Right tabs
+                ForEach(rightTabs, id: \.tag) { tab in
+                    tabButton(tab)
+                }
+            }
+            .padding(.top, 10)
+            .padding(.bottom, max(UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .first?.windows.first?.safeAreaInsets.bottom ?? 0, 12))
+            .background(.ultraThinMaterial)
+            .background(Color(hex: "#0A0A0A").opacity(0.96))
+        }
+    }
+
+    private func tabButton(_ tab: TabItem) -> some View {
+        let isActive = selectedTab == tab.tag
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                selectedTab = tab.tag
+            }
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: tab.icon)
+                    .font(.system(size: 20))
+                    .scaleEffect(isActive ? 1.18 : 1.0)
+                    .offset(y: isActive ? -1 : 0)
+                Text(tab.label)
+                    .font(.system(size: 9.5, weight: isActive ? .bold : .regular))
+            }
+            .foregroundStyle(isActive ? accent : Color(hex: "#535353"))
+            .frame(maxWidth: .infinity)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isActive)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var fabButton: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onAdd()
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(accent)
+                    .frame(width: 52, height: 52)
+                    .shadow(color: accent.opacity(0.45), radius: 12, y: 4)
+                Image(systemName: "plus")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(.black)
+            }
+            .offset(y: -16)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
     }
 }
