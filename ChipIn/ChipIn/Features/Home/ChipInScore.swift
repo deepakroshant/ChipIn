@@ -226,24 +226,19 @@ struct ScoreBadgeView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             showDetail = true
         } label: {
-            HStack(spacing: 5) {
-                Text("\(sd.score)")
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(sd.tier.color)
-                    .monospacedDigit()
-                Text(sd.tier.label)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(sd.tier.color.opacity(0.8))
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .background(ChipInTheme.elevated)
-            .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(sd.tier.color.opacity(0.45), lineWidth: 1.5))
+            Text("\(sd.score)")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundStyle(sd.tier.color)
+                .monospacedDigit()
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(ChipInTheme.elevated)
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(sd.tier.color.opacity(0.45), lineWidth: 1.5))
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showDetail) {
-            ScoreDetailSheet()
+            ScoreDetailSheet(scoreData: sd)
         }
     }
 }
@@ -319,8 +314,9 @@ struct ScoreCardView: View {
 // MARK: - Score Detail Sheet
 
 struct ScoreDetailSheet: View {
+    var scoreData: ChipInScoreData = ChipInScoreData()
     @Environment(\.dismiss) private var dismiss
-    private let sd = ChipInScoreData()
+    private var sd: ChipInScoreData { scoreData }
 
     var body: some View {
         ZStack {
