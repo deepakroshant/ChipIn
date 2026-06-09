@@ -305,7 +305,7 @@ private struct BalanceHeroCard: View {
                 .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
 
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Net balance")
                             .font(.system(size: 10.5, weight: .semibold))

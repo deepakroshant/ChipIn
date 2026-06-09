@@ -172,17 +172,18 @@ struct ScoreArcView: View {
             .frame(width: arcW - strokeW)
             .offset(y: arcH * 0.38)
 
-            // Score text
+            // Score text — positioned in the wide lower interior of the arc
+            // (positive Y = down = away from the arc stroke near the apex)
             VStack(spacing: 1) {
                 Text("\(displayScore)")
-                    .font(.system(size: size * 0.22, weight: .bold, design: .rounded))
+                    .font(.system(size: size * 0.17, weight: .bold, design: .rounded))
                     .foregroundStyle(tier.color)
                     .monospacedDigit()
                 Text("out of 850")
-                    .font(.system(size: size * 0.076))
+                    .font(.system(size: size * 0.072))
                     .foregroundStyle(Color.white.opacity(0.4))
             }
-            .offset(y: -arcH * 0.22)
+            .offset(y: arcH * 0.18)
         }
         .frame(width: size, height: arcH + strokeW + 20)
         .onAppear {
@@ -215,26 +216,18 @@ struct ScoreBadgeView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             showDetail = true
         } label: {
-            HStack(spacing: 6) {
-                ZStack {
-                    Circle()
-                        .fill(sd.tier.color)
-                        .frame(width: 22, height: 22)
-                    Text("✦")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.black)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(sd.score)")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                        .foregroundStyle(sd.tier.color)
-                        .monospacedDigit()
-                    Text(sd.tier.label)
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(sd.tier.color.opacity(0.7))
-                }
+            // Flat single-line pill — no VStack so height stays ~28pt
+            HStack(spacing: 4) {
+                Text("✦")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(sd.tier.color)
+                Text("\(sd.score)")
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .foregroundStyle(sd.tier.color)
+                    .monospacedDigit()
             }
-            .padding(.leading, 9).padding(.trailing, 13).padding(.vertical, 6)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
             .background(sd.tier.color.opacity(0.15))
             .overlay(Capsule().strokeBorder(sd.tier.color.opacity(0.3), lineWidth: 1))
             .clipShape(Capsule())
