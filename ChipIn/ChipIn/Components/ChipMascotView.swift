@@ -134,6 +134,9 @@ struct ChipMascotView: View {
                 }
                 .offset(x: size * 0.28, y: size * 0.26)
             }
+            // Clip ALL face elements to the circle so nothing bleeds outside
+            .clipShape(Circle())
+            // Shadow is applied after clipping so it still renders outside
             .shadow(color: glowColor.opacity(0.5), radius: size * 0.22, x: 0, y: 0)
 
             // Ground shadow

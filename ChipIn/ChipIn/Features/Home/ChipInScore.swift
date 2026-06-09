@@ -216,21 +216,21 @@ struct ScoreBadgeView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             showDetail = true
         } label: {
-            // Flat single-line pill — no VStack so height stays ~28pt
-            HStack(spacing: 4) {
-                Text("✦")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(sd.tier.color)
+            // Mini circular arc gauge — fixed 34×34pt, always fits in header
+            ZStack {
+                Circle()
+                    .stroke(sd.tier.color.opacity(0.18), lineWidth: 3.5)
+                Circle()
+                    .trim(from: 0, to: CGFloat(max(sd.score - 300, 0)) / 550.0)
+                    .stroke(sd.tier.color,
+                            style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
                 Text("\(sd.score)")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
                     .foregroundStyle(sd.tier.color)
                     .monospacedDigit()
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(sd.tier.color.opacity(0.15))
-            .overlay(Capsule().strokeBorder(sd.tier.color.opacity(0.3), lineWidth: 1))
-            .clipShape(Capsule())
+            .frame(width: 34, height: 34)
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showDetail) {
