@@ -228,13 +228,14 @@ struct ScoreBadgeView: View {
         } label: {
             Text("\(sd.score)")
                 .font(.system(size: 14, weight: .bold, design: .rounded))
-                .foregroundStyle(sd.tier.color)
+                .foregroundStyle(.white)
                 .monospacedDigit()
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 13)
                 .padding(.vertical, 7)
-                .background(ChipInTheme.elevated)
-                .clipShape(Capsule())
-                .overlay(Capsule().strokeBorder(sd.tier.color.opacity(0.45), lineWidth: 1.5))
+                .background {
+                    Capsule().fill(sd.tier.color.opacity(0.28))
+                }
+                .overlay(Capsule().strokeBorder(sd.tier.color, lineWidth: 1.5))
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showDetail) {
