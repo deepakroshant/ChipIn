@@ -170,7 +170,7 @@ struct ScoreArcView: View {
                     .foregroundStyle(Color.white.opacity(0.25))
             }
             .frame(width: arcW - strokeW)
-            .offset(y: arcH * 0.38)
+            .offset(y: arcH * 0.50)
 
             // Score text — positioned in the wide lower interior of the arc
             // (positive Y = down = away from the arc stroke near the apex)
@@ -207,39 +207,39 @@ struct ScoreArcView: View {
 
 struct ScoreBadgeView: View {
     var accent: Color
+    // Live data injected from HomeView — defaults keep previews working
+    var liveStreak: Int = 0
+    var liveOverdue: Double = 0
+    var liveGroupCount: Int = 1
     @State private var showDetail = false
 
-    private let sd = ChipInScoreData()
+    private var sd: ChipInScoreData {
+        var d = ChipInScoreData()
+        d.currentStreak   = liveStreak
+        d.overdueAmt      = liveOverdue
+        d.groupCount      = max(liveGroupCount, 1)
+        return d
+    }
 
     var body: some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             showDetail = true
         } label: {
-            // Dark pill matching the design: ✦ icon · score · tier label
-            HStack(spacing: 6) {
-                ZStack {
-                    Circle()
-                        .fill(sd.tier.color.opacity(0.22))
-                        .frame(width: 22, height: 22)
-                    Text("✦")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(sd.tier.color)
-                }
+            HStack(spacing: 5) {
                 Text("\(sd.score)")
                     .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(sd.tier.color)
                     .monospacedDigit()
                 Text(sd.tier.label)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.5))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(sd.tier.color.opacity(0.8))
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 12)
-            .padding(.vertical, 6)
-            .background(Color(hex: "#1A1A1A"))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(ChipInTheme.elevated)
             .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(sd.tier.color.opacity(0.45), lineWidth: 1.5))
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showDetail) {

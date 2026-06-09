@@ -164,7 +164,12 @@ struct HomeView: View {
             .layoutPriority(1)
             Spacer()
             HStack(spacing: 10) {
-                ScoreBadgeView(accent: accent)
+                ScoreBadgeView(
+                    accent: accent,
+                    liveStreak: vm.streakDays,
+                    liveOverdue: abs(min(0, NSDecimalNumber(decimal: vm.overallNet).doubleValue)),
+                    liveGroupCount: vm.personBalances.count
+                )
 
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
