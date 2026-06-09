@@ -188,24 +188,41 @@ struct ChipMascotView: View {
         .offset(y: -size * 0.04)
     }
 
+    // White-sclera eyeball with dark pupil — clearly visible on any body colour
+    private func stressEyeball(tiltDown: Bool) -> some View {
+        ZStack {
+            // White sclera
+            Ellipse()
+                .fill(Color.white.opacity(0.92))
+                .frame(width: size * 0.18, height: size * 0.15)
+            // Dark pupil, nudged slightly down for a worried look
+            Circle()
+                .fill(Color.black)
+                .frame(width: size * 0.08, height: size * 0.08)
+                .offset(y: size * 0.025)
+        }
+    }
+
     private var stressedEyes: some View {
-        // Each eye is a brow-above-pupil pair — no extreme negative offsets
-        // so nothing escapes the clipShape(Circle()) on the body ZStack
-        HStack(alignment: .bottom, spacing: size * 0.2) {
-            VStack(spacing: size * 0.025) {
-                WorriedBrow(size: size, flipX: true)
-                Circle()
-                    .fill(Color.black.opacity(0.85))
-                    .frame(width: size * 0.13, height: size * 0.13)
+        VStack(spacing: size * 0.04) {
+            // Brows — two short angled strokes above the eyes
+            HStack(spacing: size * 0.16) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.black.opacity(0.8))
+                    .frame(width: size * 0.15, height: size * 0.035)
+                    .rotationEffect(.degrees(-20))
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.black.opacity(0.8))
+                    .frame(width: size * 0.15, height: size * 0.035)
+                    .rotationEffect(.degrees(20))
             }
-            VStack(spacing: size * 0.025) {
-                WorriedBrow(size: size, flipX: false)
-                Circle()
-                    .fill(Color.black.opacity(0.85))
-                    .frame(width: size * 0.13, height: size * 0.13)
+            // Eyes
+            HStack(spacing: size * 0.16) {
+                stressEyeball(tiltDown: false)
+                stressEyeball(tiltDown: false)
             }
         }
-        .offset(y: -size * 0.06)
+        .offset(y: -size * 0.07)
     }
 
     private var partyEyes: some View {
