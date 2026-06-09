@@ -99,6 +99,12 @@ struct HomeView: View {
                         }
                     }
                     .padding(.bottom, 24)
+                    // iPad: constrain to a centred 600-pt column so content doesn't
+                    // stretch awkwardly on large displays.
+                    .frame(
+                        maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 600 : .infinity
+                    )
+                    .frame(maxWidth: .infinity)
                 }
                 .animation(ChipInTheme.spring, value: vm.error != nil)
                 .animation(.easeInOut(duration: 0.32), value: vm.isLoading)
@@ -136,16 +142,26 @@ struct HomeView: View {
 
     // MARK: - Header
 
+    /// First word of display name, capped at 12 chars so the header never wraps
+    private var shortName: String {
+        let first = auth.currentUser?.displayName
+            .components(separatedBy: " ").first ?? "there"
+        return first.count > 12 ? String(first.prefix(12)) : first
+    }
+
     private var homeHeader: some View {
-        HStack(alignment: .center) {
+        HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(greetingText)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(ChipInTheme.tertiaryLabel)
-                Text("Hey, \(auth.currentUser?.displayName.components(separatedBy: " ").first ?? "there") 👋")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                Text("Hey, \(shortName) 👋")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
                     .foregroundStyle(ChipInTheme.label)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
+            .layoutPriority(1)
             Spacer()
             HStack(spacing: 10) {
                 ScoreBadgeView(accent: accent)
@@ -299,13 +315,16 @@ private struct BalanceHeroCard: View {
 
                         if hideBalance {
                             Text("••••••")
-                                .font(.system(size: 52, weight: .bold, design: .rounded))
+                                .font(.system(size: 46, weight: .bold, design: .rounded))
                                 .foregroundStyle(balanceColor)
+                                .lineLimit(1)
                         } else {
                             Text("\(isPositive ? "+" : "−")$\(String(format: "%.2f", abs(displayBalance)))")
-                                .font(.system(size: 52, weight: .bold, design: .rounded))
+                                .font(.system(size: 46, weight: .bold, design: .rounded))
                                 .foregroundStyle(balanceColor)
                                 .contentTransition(.numericText(value: displayBalance))
+                                .minimumScaleFactor(0.5)
+                                .lineLimit(1)
                         }
 
                         Text(isPositive ? "you're owed money ↑" : "you owe money ↓")
@@ -313,7 +332,7 @@ private struct BalanceHeroCard: View {
                             .foregroundStyle(ChipInTheme.secondaryLabel)
                     }
                     Spacer()
-                    ChipMascotView(mood: mood, size: 74, accent: accent)
+                    ChipMascotView(mood: mood, size: 62, accent: accent)
                 }
                 .padding(.bottom, 16)
 

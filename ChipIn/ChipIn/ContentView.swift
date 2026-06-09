@@ -17,15 +17,18 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Push content above the custom tab bar
                 .safeAreaInset(edge: .bottom) {
-                    Color.clear.frame(height: 60)
+                    Color.clear.frame(height: 65)
                 }
 
             // Custom Spotify-style tab bar
+            // On iPad, constrain the tab bar to a centred column so it doesn't
+            // stretch edge-to-edge across a 1024-pt wide display.
             CITabBar(
                 selectedTab: $selectedTab,
                 onAdd: { showAddExpense = true },
                 accent: Color(hex: accentColorHex)
             )
+            .frame(maxWidth: UIDevice.current.userInterfaceIdiom == .pad ? 600 : .infinity)
         }
         .ignoresSafeArea(.keyboard)
         .onChange(of: accentColorHex) { _, _ in
@@ -125,11 +128,15 @@ private struct CITabBar: View {
                 }
             }
             .padding(.top, 10)
-            .padding(.bottom, max(UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .first?.windows.first?.safeAreaInsets.bottom ?? 0, 12))
-            .background(.ultraThinMaterial)
-            .background(Color(hex: "#0A0A0A").opacity(0.96))
+            .padding(.bottom, 10)
+        }
+        // Background extends into the home-indicator zone; icons stay above it
+        .background {
+            ZStack {
+                Color(hex: "#0A0A0A").opacity(0.96)
+                Rectangle().fill(.ultraThinMaterial)
+            }
+            .ignoresSafeArea(edges: .bottom)
         }
     }
 
