@@ -188,41 +188,18 @@ struct ChipMascotView: View {
         .offset(y: -size * 0.04)
     }
 
-    // White-sclera eyeball with dark pupil — clearly visible on any body colour
-    private func stressEyeball(tiltDown: Bool) -> some View {
-        ZStack {
-            // White sclera
-            Ellipse()
-                .fill(Color.white.opacity(0.92))
-                .frame(width: size * 0.18, height: size * 0.15)
-            // Dark pupil, nudged slightly down for a worried look
-            Circle()
-                .fill(Color.black)
-                .frame(width: size * 0.08, height: size * 0.08)
-                .offset(y: size * 0.025)
-        }
-    }
-
     private var stressedEyes: some View {
-        VStack(spacing: size * 0.04) {
-            // Brows — two short angled strokes above the eyes
-            HStack(spacing: size * 0.16) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.black.opacity(0.8))
-                    .frame(width: size * 0.15, height: size * 0.035)
-                    .rotationEffect(.degrees(-20))
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color.black.opacity(0.8))
-                    .frame(width: size * 0.15, height: size * 0.035)
-                    .rotationEffect(.degrees(20))
-            }
-            // Eyes
-            HStack(spacing: size * 0.16) {
-                stressEyeball(tiltDown: false)
-                stressEyeball(tiltDown: false)
-            }
+        // Simple droopy ovals — same style as neutral dots but slightly
+        // wider than tall so they read as "heavy lidded / sad"
+        HStack(spacing: size * 0.22) {
+            Ellipse()
+                .fill(Color.black.opacity(0.78))
+                .frame(width: size * 0.13, height: size * 0.10)
+            Ellipse()
+                .fill(Color.black.opacity(0.78))
+                .frame(width: size * 0.13, height: size * 0.10)
         }
-        .offset(y: -size * 0.07)
+        .offset(y: -size * 0.06)
     }
 
     private var partyEyes: some View {

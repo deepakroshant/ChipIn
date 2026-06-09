@@ -216,21 +216,30 @@ struct ScoreBadgeView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             showDetail = true
         } label: {
-            // Mini circular arc gauge — fixed 34×34pt, always fits in header
-            ZStack {
-                Circle()
-                    .stroke(sd.tier.color.opacity(0.18), lineWidth: 3.5)
-                Circle()
-                    .trim(from: 0, to: CGFloat(max(sd.score - 300, 0)) / 550.0)
-                    .stroke(sd.tier.color,
-                            style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+            // Dark pill matching the design: ✦ icon · score · tier label
+            HStack(spacing: 6) {
+                ZStack {
+                    Circle()
+                        .fill(sd.tier.color.opacity(0.22))
+                        .frame(width: 22, height: 22)
+                    Text("✦")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(sd.tier.color)
+                }
                 Text("\(sd.score)")
-                    .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(sd.tier.color)
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
                     .monospacedDigit()
+                Text(sd.tier.label)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.5))
             }
-            .frame(width: 34, height: 34)
+            .padding(.leading, 6)
+            .padding(.trailing, 12)
+            .padding(.vertical, 6)
+            .background(Color(hex: "#1A1A1A"))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+            .clipShape(Capsule())
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showDetail) {
