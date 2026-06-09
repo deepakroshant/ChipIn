@@ -189,19 +189,23 @@ struct ChipMascotView: View {
     }
 
     private var stressedEyes: some View {
-        VStack(spacing: size * 0.02) {
-            HStack(spacing: size * 0.22) {
-                Circle().fill(Color.black).frame(width: size * 0.11, height: size * 0.11)
-                Circle().fill(Color.black).frame(width: size * 0.11, height: size * 0.11)
-            }
-            // Worried brows
-            HStack(spacing: size * 0.14) {
+        // Each eye is a brow-above-pupil pair — no extreme negative offsets
+        // so nothing escapes the clipShape(Circle()) on the body ZStack
+        HStack(alignment: .bottom, spacing: size * 0.2) {
+            VStack(spacing: size * 0.025) {
                 WorriedBrow(size: size, flipX: true)
-                WorriedBrow(size: size, flipX: false)
+                Circle()
+                    .fill(Color.black.opacity(0.85))
+                    .frame(width: size * 0.13, height: size * 0.13)
             }
-            .offset(y: -size * 0.18)
+            VStack(spacing: size * 0.025) {
+                WorriedBrow(size: size, flipX: false)
+                Circle()
+                    .fill(Color.black.opacity(0.85))
+                    .frame(width: size * 0.13, height: size * 0.13)
+            }
         }
-        .offset(y: -size * 0.04)
+        .offset(y: -size * 0.06)
     }
 
     private var partyEyes: some View {
