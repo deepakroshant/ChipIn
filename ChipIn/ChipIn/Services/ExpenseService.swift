@@ -30,75 +30,41 @@ struct ExpenseService {
         let cadAmount = try await currencyService.convert(amount: amount, from: currency)
         let sessionUserId = try await supabase.auth.session.user.id
 
-        struct ExpenseInsert: Encodable {
-            let group_id: String?
-            let paid_by: String
-            let created_by: String
-            let title: String
-            let total_amount: String
-            let currency: String
-            let cad_amount: String
-            let category: String
-            let is_recurring: Bool
-            let recurrence_interval: String?
+        // One call, one transaction: the server validates and saves expense + splits + items
+        // (migration 020 `create_expense`). Amounts go as strings to avoid Double rounding.
+        nonisolated struct Params: Encodable, Sendable {
+            nonisolated struct Split: Encodable, Sendable { let user_id: UUID; let amount: String }
+            nonisolated struct Item: Encodable, Sendable { let name: String; let price: String; let tax_portion: String; let assigned_to: UUID }
+            let p_title: String
+            let p_amount: String
+            let p_paid_by: UUID
+            let p_splits: [Split]
+            let p_group_id: UUID?
+            let p_currency: String
+            let p_cad_amount: String
+            let p_category: String
+            let p_split_type: String
+            let p_items: [Item]
+            let p_is_recurring: Bool
+            let p_recurrence_interval: String?
         }
-
         let expense: Expense = try await supabase
-            .from("expenses")
-            .insert(ExpenseInsert(
-                group_id: groupId?.uuidString,
-                paid_by: paidBy.uuidString,
-                created_by: sessionUserId.uuidString,
-                title: title,
-                total_amount: "\(amount)",
-                currency: currency,
-                cad_amount: "\(cadAmount)",
-                category: category,
-                is_recurring: isRecurring,
-                recurrence_interval: recurrenceInterval
+            .rpc("create_expense", params: Params(
+                p_title: title,
+                p_amount: "\(amount)",
+                p_paid_by: paidBy,
+                p_splits: splits.map { .init(user_id: $0.userId, amount: "\($0.amount)") },
+                p_group_id: groupId,
+                p_currency: currency,
+                p_cad_amount: "\(cadAmount)",
+                p_category: category,
+                p_split_type: splitType.rawValue,
+                p_items: items.map { .init(name: $0.name, price: "\($0.price)", tax_portion: "\($0.taxPortion)", assigned_to: $0.assignedTo) },
+                p_is_recurring: isRecurring,
+                p_recurrence_interval: recurrenceInterval
             ))
-            .select()
-            .single()
             .execute()
             .value
-
-        struct SplitInsert: Encodable {
-            let expense_id: String
-            let user_id: String
-            let owed_amount: String
-            let split_type: String
-            let is_settled: Bool
-        }
-        let splitRows = splits.map { split in
-            SplitInsert(
-                expense_id: expense.id.uuidString,
-                user_id: split.userId.uuidString,
-                owed_amount: "\(split.amount)",
-                split_type: splitType.rawValue,
-                is_settled: false
-            )
-        }
-        try await supabase.from("expense_splits").insert(splitRows).execute()
-
-        if !items.isEmpty {
-            struct ItemInsert: Encodable {
-                let expense_id: String
-                let name: String
-                let price: String
-                let tax_portion: String
-                let assigned_to: String
-            }
-            let itemRows = items.map { item in
-                ItemInsert(
-                    expense_id: expense.id.uuidString,
-                    name: item.name,
-                    price: "\(item.price)",
-                    tax_portion: "\(item.taxPortion)",
-                    assigned_to: item.assignedTo.uuidString
-                )
-            }
-            try await supabase.from("expense_items").insert(itemRows).execute()
-        }
 
         await Self.notifyParticipantsOfNewExpense(expense: expense, createdBy: sessionUserId)
         return expense

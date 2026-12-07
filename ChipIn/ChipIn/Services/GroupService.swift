@@ -188,23 +188,14 @@ struct GroupService {
             .value
     }
 
-    /// Returns all unsettled splits for expenses in the given group.
-    func fetchGroupSplits(for groupId: UUID) async throws -> [ExpenseSplit] {
-        struct ExpenseIdOnly: Decodable { let id: UUID }
-        let expenseRows: [ExpenseIdOnly] = try await supabase
-            .from("expenses")
-            .select("id")
-            .eq("group_id", value: groupId.uuidString)
+    /// Net per member within the group, in CAD (positive = is owed). Counts payments (migration 020).
+    func fetchGroupBalances(for groupId: UUID) async throws -> [UUID: Decimal] {
+        nonisolated struct Params: Encodable, Sendable { let p_group: UUID }
+        nonisolated struct Row: Decodable, Sendable { let user_id: UUID; let net: Decimal }
+        let rows: [Row] = try await supabase
+            .rpc("group_balances", params: Params(p_group: groupId))
             .execute()
             .value
-        guard !expenseRows.isEmpty else { return [] }
-        let ids = expenseRows.map(\.id.uuidString)
-        return try await supabase
-            .from("expense_splits")
-            .select()
-            .in("expense_id", values: ids)
-            .eq("is_settled", value: false)
-            .execute()
-            .value
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0.user_id, $0.net) })
     }
 }

@@ -1,0 +1,144 @@
+-- Money-logic tests for create_expense / settle_up / get_balances / group_balances.
+-- Run: sh supabase/tests/run.sh   (any failed assert stops the run with its label)
+
+create schema test;
+grant usage on schema test to authenticated;
+
+create function test.eq(label text, got numeric, want numeric) returns void language plpgsql as $$
+begin
+  if got is distinct from want then raise exception 'FAIL %: got %, want %', label, got, want; end if;
+  raise notice 'ok  %', label;
+end $$;
+
+create function test.raises(label text, stmt text) returns void language plpgsql as $$
+begin
+  begin execute stmt; exception when others then raise notice 'ok  % (rejected: %)', label, sqlerrm; return; end;
+  raise exception 'FAIL %: expected an error, statement succeeded', label;
+end $$;
+
+create function test.login(u uuid) returns void language sql as
+  $$ select set_config('request.jwt.claim.sub', u::text, false) $$;
+
+-- what `other` owes the logged-in user (0 if no row)
+create function test.bal(other uuid) returns numeric language sql as
+  $$ select coalesce((select net from public.get_balances() where user_id = other), 0) $$;
+
+create function test.gbal(g uuid, member uuid) returns numeric language sql as
+  $$ select coalesce((select net from public.group_balances(g) where user_id = member), 0) $$;
+
+grant execute on all functions in schema test to authenticated;
+
+-- Users A, B, C, stranger S; group G = {A, B}
+insert into auth.users (id, email) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a@test.dev'),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'b@test.dev'),
+  ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'c@test.dev'),
+  ('dddddddd-dddd-dddd-dddd-dddddddddddd', 's@test.dev');
+insert into public.groups (id, name, created_by) values
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'Roommates', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+insert into public.group_members (group_id, user_id) values
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+
+set role authenticated;
+\set A '''aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'''
+\set B '''bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'''
+\set C '''cccccccc-cccc-cccc-cccc-cccccccccccc'''
+\set S '''dddddddd-dddd-dddd-dddd-dddddddddddd'''
+\set G '''eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'''
+
+-- 1. A pays $30 dinner for A, B, C
+select test.login(:A);
+select public.create_expense('Dinner', 30, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 10),
+  jsonb_build_object('user_id', :B, 'amount', 10),
+  jsonb_build_object('user_id', :C, 'amount', 10))) is not null as created;
+select test.eq('A sees B owes 10', test.bal(:B), 10);
+select test.eq('A sees C owes 10', test.bal(:C), 10);
+select id as dinner_id from public.expenses where title = 'Dinner' \gset
+select test.login(:B);
+select test.eq('B sees it owes A 10', test.bal(:A), -10);
+
+-- 2. B records an expense that A paid (B is involved -> allowed)
+select public.create_expense('Groceries', 20, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 10),
+  jsonb_build_object('user_id', :B, 'amount', 10))) is not null as created;
+select test.eq('B now owes A 20', test.bal(:A), -20);
+
+-- 3. Security: outsiders and direct writes are rejected
+select test.login(:S);
+select test.raises('stranger cannot create an expense they are not in',
+  format('select public.create_expense(%L, 50, %L, %L::jsonb)', 'Fake', :A,
+    jsonb_build_array(jsonb_build_object('user_id', :A, 'amount', 25), jsonb_build_object('user_id', :B, 'amount', 25))));
+select test.raises('direct insert into expenses is blocked',
+  format('insert into public.expenses (paid_by, created_by, title, total_amount, cad_amount) values (%L, %L, %L, 5, 5)', :S, :S, 'x'));
+select test.raises('stranger cannot attach a split to someone else''s expense',
+  format('insert into public.expense_splits (expense_id, user_id, owed_amount, split_type) values (%L, %L, 1, %L)', :'dinner_id', :S, 'equal'));
+select test.eq('stranger cannot read A''s private expenses', (select count(*) from public.expenses), 0);
+select test.raises('stranger cannot record a payment between A and B',
+  format('select public.settle_up(%L, %L, 5)', :B, :A));
+
+-- 4. Validation
+select test.login(:A);
+select test.raises('splits must add up to the total',
+  format('select public.create_expense(%L, 30, %L, %L::jsonb)', 'Bad', :A,
+    jsonb_build_array(jsonb_build_object('user_id', :A, 'amount', 10), jsonb_build_object('user_id', :B, 'amount', 10))));
+select test.raises('amount must be positive',
+  format('select public.create_expense(%L, 0, %L, %L::jsonb)', 'Zero', :A,
+    jsonb_build_array(jsonb_build_object('user_id', :B, 'amount', 0))));
+select test.eq('rounding tolerance: 33.33 x3 for $100 is accepted',
+  (select count(*) from (select public.create_expense('Thirds', 100, :A, jsonb_build_array(
+     jsonb_build_object('user_id', :A, 'amount', 33.34),
+     jsonb_build_object('user_id', :B, 'amount', 33.33),
+     jsonb_build_object('user_id', :C, 'amount', 33.33)))) x), 1);
+-- undo that one so later numbers stay simple
+reset role; delete from public.expenses where title = 'Thirds'; set role authenticated;
+
+-- 5. Settle-up bug: B pays A $5 must NOT touch C
+select test.login(:B);
+select public.settle_up(:B, :A, 5) is not null as settled;
+select test.login(:A);
+select test.eq('partial payment: B now owes 15', test.bal(:B), 15);
+select test.eq('C untouched by B''s payment', test.bal(:C), 10);
+select test.eq('C''s splits still unsettled', (select count(*) from public.expense_splits where user_id = :C and not is_settled), 1);
+
+-- 6. Paying the rest clears B and marks B's shares settled (labels in the app)
+select public.settle_up(:B, :A, 15) is not null as settled;  -- A records "B paid me"
+select test.eq('B fully settled', test.bal(:B), 0);
+select test.eq('B''s splits marked settled', (select count(*) from public.expense_splits where user_id = :B and not is_settled), 0);
+select test.eq('C still owes 10', test.bal(:C), 10);
+
+-- 7. Groups
+select public.create_expense('Rent', 40, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 20),
+  jsonb_build_object('user_id', :B, 'amount', 20)), :G) is not null as created;
+select test.eq('group: A is owed 20', test.gbal(:G, :A), 20);
+select test.eq('group: B owes 20', test.gbal(:G, :B), -20);
+select test.eq('group nets sum to zero', (select sum(net) from public.group_balances(:G)), 0);
+select test.raises('group expense cannot include a non-member',
+  format('select public.create_expense(%L, 10, %L, %L::jsonb, %L)', 'X', :A,
+    jsonb_build_array(jsonb_build_object('user_id', :C, 'amount', 10)), :G));
+select test.login(:B);
+select public.settle_up(:B, :A, 20, :G) is not null as settled;
+select test.eq('group settle clears B in group', test.gbal(:G, :B), 0);
+select test.login(:S);
+select test.raises('non-member cannot read group balances', format('select * from public.group_balances(%L)', :G));
+
+-- 8. Foreign currency: USD 10 = CAD 13.50, B owes half -> 6.75 CAD
+select test.login(:A);
+select public.create_expense('NYC cab', 10, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 5),
+  jsonb_build_object('user_id', :B, 'amount', 5)), null, 'USD', 13.50) is not null as created;
+select test.eq('USD share converted to CAD', test.bal(:B), 6.75);
+
+-- 9. Items + yearly recurrence are stored
+select (public.create_expense('Netflix', 20, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 10),
+  jsonb_build_object('user_id', :C, 'amount', 10)),
+  null, 'CAD', null, 'Fun', 'byItem',
+  jsonb_build_array(jsonb_build_object('name', 'Plan', 'price', 20, 'tax_portion', 0, 'assigned_to', :A)),
+  true, 'yearly')).recurrence_interval = 'yearly' as yearly_ok;
+select test.eq('item row saved', (select count(*) from public.expense_items), 1);
+
+reset role;
+\echo 'money tests: all passed'

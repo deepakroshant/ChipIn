@@ -5,21 +5,18 @@ import PostgREST
 
 struct SettlementService {
     func settle(fromUserId: UUID, toUserId: UUID, amount: Decimal, groupId: UUID?, method: String) async throws {
-        struct SettlementInsert: Encodable {
-            let from_user_id: String
-            let to_user_id: String
-            let amount: String
-            let group_id: String?
-            let method: String
+        // Records only this payment (migration 020 `settle_up`). Balances come from the ledger,
+        // so nothing else is touched; shares are ticked settled only when the pair is square.
+        nonisolated struct Params: Encodable, Sendable {
+            let p_from: UUID
+            let p_to: UUID
+            let p_amount: String
+            let p_group_id: UUID?
+            let p_method: String
         }
-        let payload = SettlementInsert(
-            from_user_id: fromUserId.uuidString,
-            to_user_id: toUserId.uuidString,
-            amount: "\(amount)",
-            group_id: groupId?.uuidString,
-            method: method
-        )
-        try await supabase.from("settlements").insert(payload).execute()
+        try await supabase
+            .rpc("settle_up", params: Params(p_from: fromUserId, p_to: toUserId, p_amount: "\(amount)", p_group_id: groupId, p_method: method))
+            .execute()
 
         Task {
             struct PushPayload: Encodable {
@@ -47,12 +44,6 @@ struct SettlementService {
                 #endif
             }
         }
-
-        try await supabase
-            .from("expense_splits")
-            .update(["is_settled": true])
-            .eq("user_id", value: fromUserId)
-            .execute()
     }
 
     @MainActor

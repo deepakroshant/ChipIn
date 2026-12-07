@@ -8,21 +8,12 @@ private struct GroupMemberBalance: Identifiable {
     let amount: Decimal
 }
 
+/// Fewest payments that square the group, from server-side nets (positive = is owed).
 private func computeGroupBalances(
-    expenses: [Expense],
-    splits: [ExpenseSplit],
+    net: [UUID: Decimal],
     members: [AppUser]
 ) -> [GroupMemberBalance] {
     let memberMap = Dictionary(uniqueKeysWithValues: members.map { ($0.id, $0) })
-    var net: [UUID: Decimal] = [:]
-    for split in splits {
-        guard let expense = expenses.first(where: { $0.id == split.expenseId }) else { continue }
-        let paidBy = expense.paidBy
-        let debtor = split.userId
-        if debtor == paidBy { continue }
-        net[paidBy, default: 0] += split.owedAmount
-        net[debtor, default: 0] -= split.owedAmount
-    }
 
     var creditors = net.filter { $0.value > 0 }.map { ($0.key, $0.value) }.sorted { $0.1 > $1.1 }
     var debtors = net.filter { $0.value < 0 }.map { ($0.key, abs($0.value)) }.sorted { $0.1 > $1.1 }
@@ -66,10 +57,10 @@ struct GroupDetailView: View {
     @State private var isGeneratingLink = false
     @State private var showBudget = false
     @State private var showLeaderboard = false
-    @State private var groupSplits: [ExpenseSplit] = []
+    @State private var groupNets: [UUID: Decimal] = [:]
 
     private var memberBalances: [GroupMemberBalance] {
-        computeGroupBalances(expenses: expenses, splits: groupSplits, members: members)
+        computeGroupBalances(net: groupNets, members: members)
     }
 
     var body: some View {
@@ -373,10 +364,10 @@ struct GroupDetailView: View {
     private func loadAll() async {
         async let expensesTask = service.fetchExpenses(for: group.id)
         async let membersTask = service.fetchMembers(for: group.id)
-        async let splitsTask = service.fetchGroupSplits(for: group.id)
+        async let netsTask = service.fetchGroupBalances(for: group.id)
         expenses = (try? await expensesTask) ?? []
         members = (try? await membersTask) ?? []
-        groupSplits = (try? await splitsTask) ?? []
+        groupNets = (try? await netsTask) ?? [:]
     }
 
     private func searchMembersForGroup() async {

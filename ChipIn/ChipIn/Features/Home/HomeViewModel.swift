@@ -33,61 +33,11 @@ class HomeViewModel {
         error = nil
 
         do {
-            // Fetch 1: splits where I am the DEBTOR (I owe someone)
-            let myDebtSplits: [ExpenseSplit] = try await supabase
-                .from("expense_splits")
-                .select()
-                .eq("user_id", value: currentUserId)
-                .eq("is_settled", value: false)
-                .execute()
-                .value
-
-            // Fetch 2: expenses I paid
-            let myExpenses: [Expense] = try await supabase
-                .from("expenses")
-                .select()
-                .eq("paid_by", value: currentUserId)
-                .execute()
-                .value
-
-            // Splits on my expenses where the debtor is NOT me AND not settled
-            var owedToMeSplits: [ExpenseSplit] = []
-            let myExpenseIds = myExpenses.map(\.id.uuidString)
-            if !myExpenseIds.isEmpty {
-                owedToMeSplits = try await supabase
-                    .from("expense_splits")
-                    .select()
-                    .in("expense_id", values: myExpenseIds)
-                    .neq("user_id", value: currentUserId)
-                    .eq("is_settled", value: false)
-                    .execute()
-                    .value
-            }
-
-            // Client-side merge: net[otherUserId] = (what they owe me) - (what I owe them)
-            var netByUser: [UUID: Decimal] = [:]
-
-            // Others owe me: owedToMeSplits — counterparty is split.userId
-            for split in owedToMeSplits {
-                netByUser[split.userId, default: 0] += split.owedAmount
-            }
-
-            // I owe others: myDebtSplits — counterparty is the expense's paidBy
-            let debtExpenseIds = Set(myDebtSplits.map(\.expenseId.uuidString))
-            if !debtExpenseIds.isEmpty {
-                let debtExpenses: [Expense] = try await supabase
-                    .from("expenses")
-                    .select()
-                    .in("id", values: Array(debtExpenseIds))
-                    .execute()
-                    .value
-                let expenseMap = Dictionary(uniqueKeysWithValues: debtExpenses.map { ($0.id, $0.paidBy) })
-                for split in myDebtSplits {
-                    if let paidBy = expenseMap[split.expenseId] {
-                        netByUser[paidBy, default: 0] -= split.owedAmount
-                    }
-                }
-            }
+            // net[otherUserId] in CAD: positive = they owe me. Server ledger = shares - payments
+            // (migration 020 `get_balances`).
+            nonisolated struct BalanceRow: Decodable, Sendable { let user_id: UUID; let net: Decimal }
+            let rows: [BalanceRow] = try await supabase.rpc("get_balances").execute().value
+            let netByUser = Dictionary(uniqueKeysWithValues: rows.map { ($0.user_id, $0.net) })
 
             // Fetch user profiles for all counterparties
             let otherUserIds = Array(netByUser.keys.map(\.uuidString))
