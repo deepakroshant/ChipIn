@@ -140,5 +140,45 @@ select (public.create_expense('Netflix', 20, :A, jsonb_build_array(
   true, 'yearly')).recurrence_interval = 'yearly' as yearly_ok;
 select test.eq('item row saved', (select count(*) from public.expense_items), 1);
 
+-- 10. Expense date (021)
+select (public.create_expense('Late dinner', 12, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 6), jsonb_build_object('user_id', :B, 'amount', 6)),
+  p_spent_on => '2026-11-20')).spent_on = '2026-11-20' as backdated_ok;
+select test.eq('spent_on defaults to today',
+  (select count(*) from public.expenses where title = 'Dinner' and spent_on = current_date), 1);
+
+-- 11. Groups: no self-joining by id; invite links via join_group (021)
+select test.login(:S);
+select test.raises('stranger cannot add themselves to a group by id',
+  format('insert into public.group_members (group_id, user_id) values (%L, %L)', :G, :S));
+select test.login(:A);
+insert into public.group_invites (id, group_id, created_by) values ('11111111-1111-1111-1111-111111111111', :G, :A);
+reset role;
+insert into public.group_invites (id, group_id, created_by, expires_at)
+  values ('22222222-2222-2222-2222-222222222222', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', now() - interval '1 day');
+set role authenticated;
+select test.login(:S);
+select test.eq('stranger cannot list invites', (select count(*) from public.group_invites), 0);
+select test.raises('expired invite rejected', $q$select public.join_group('22222222-2222-2222-2222-222222222222')$q$);
+select public.join_group('11111111-1111-1111-1111-111111111111') = :G as joined;
+select test.eq('joined via invite: S is a member', (select count(*) from public.group_members where group_id = :G and user_id = :S), 1);
+select public.join_group('11111111-1111-1111-1111-111111111111') = :G as joined_twice_ok;
+-- creator can add themselves to a brand-new group; others cannot
+select test.login(:C);
+insert into public.groups (id, name, created_by) values ('ffffffff-ffff-ffff-ffff-ffffffffffff', 'Trip', :C);
+insert into public.group_members (group_id, user_id, role) values ('ffffffff-ffff-ffff-ffff-ffffffffffff', :C, 'admin');
+select test.eq('creator joined own group', (select count(*) from public.group_members where group_id = 'ffffffff-ffff-ffff-ffff-ffffffffffff'), 1);
+select test.login(:B);
+select test.raises('non-creator cannot self-join a new group',
+  format('insert into public.group_members (group_id, user_id) values (%L, %L)', 'ffffffff-ffff-ffff-ffff-ffffffffffff', :B));
+
+-- 12. search_users does not leak emails (021)
+reset role; update public.users set name = 'Bobby' where email = 'b@test.dev'; set role authenticated;
+select test.login(:S);
+select test.eq('partial email finds nobody', (select count(*) from public.search_users('test.dev')), 0);
+select test.eq('exact email finds the person', (select count(*) from public.search_users('b@test.dev')), 1);
+select test.eq('name match masks the email',
+  (select count(*) from public.search_users('bob') where email = 'b•••@test.dev' and interac_contact is null), 1);
+
 reset role;
 \echo 'money tests: all passed'

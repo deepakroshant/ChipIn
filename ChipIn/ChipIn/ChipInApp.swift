@@ -77,22 +77,11 @@ struct ChipInApp: App {
                       url.host == "join",
                       let inviteId = url.pathComponents.last,
                       let uuid = UUID(uuidString: inviteId),
-                      let userId = auth.currentUser?.id else { return }
+                      auth.currentUser != nil else { return }
                 Task {
-                    struct Invite: Decodable { let group_id: UUID; let expires_at: Date }
-                    guard let invite: Invite = try? await supabase
-                        .from("group_invites")
-                        .select()
-                        .eq("id", value: uuid)
-                        .gt("expires_at", value: ISO8601DateFormatter().string(from: Date()))
-                        .single()
-                        .execute()
-                        .value else { return }
-                    _ = try? await supabase.from("group_members").insert([
-                        "group_id": invite.group_id.uuidString,
-                        "user_id": userId.uuidString,
-                        "role": "member"
-                    ]).execute()
+                    // Server checks the invite is valid + unexpired, then adds you (migration 021).
+                    nonisolated struct Params: Encodable, Sendable { let p_invite: UUID }
+                    _ = try? await supabase.rpc("join_group", params: Params(p_invite: uuid)).execute()
                     NotificationCenter.default.post(name: .dataDidUpdate, object: nil)
                 }
             }
