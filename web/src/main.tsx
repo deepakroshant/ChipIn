@@ -1,0 +1,19 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+
+// Dev-only demo data: open http://localhost:5173/?mock (stays on until the tab closes).
+if (import.meta.env.DEV && (location.search.includes('mock') || sessionStorage.getItem('mock'))) {
+  sessionStorage.setItem('mock', '1')
+  const { installDevMock } = await import('./devMock')
+  installDevMock(import.meta.env.VITE_SUPABASE_URL)
+}
+
+// Import after the mock (if any) so the Supabase client picks up the patched fetch.
+const { default: App } = await import('./App.tsx')
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
