@@ -53,9 +53,18 @@ struct ActivityFeedView: View {
 
                             LazyVStack(spacing: 0) {
                                 ForEach(filteredItems) { item in
-                                    ActivityRow(item: item)
-                                        .padding(.horizontal)
-                                        .padding(.vertical, 12)
+                                    if case .expenseAdded(let expense) = item.kind {
+                                        NavigationLink(destination: ExpenseDetailView(expense: expense).environment(auth)) {
+                                            ActivityRow(item: item)
+                                                .padding(.horizontal)
+                                                .padding(.vertical, 12)
+                                        }
+                                        .buttonStyle(.plain)
+                                    } else {
+                                        ActivityRow(item: item)
+                                            .padding(.horizontal)
+                                            .padding(.vertical, 12)
+                                    }
                                     Divider()
                                         .background(ChipInTheme.elevated)
                                         .padding(.leading, 68)
@@ -88,7 +97,7 @@ struct ActivityFeedView: View {
     private func filterPill(_ filter: ActivityFilter) -> some View {
         let isActive = activeFilter == filter
         return Button {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.84)) {
                 activeFilter = filter
             }
         } label: {
@@ -101,7 +110,7 @@ struct ActivityFeedView: View {
                 .clipShape(Capsule())
                 .overlay(Capsule().strokeBorder(isActive ? accent.opacity(0.4) : Color.clear, lineWidth: 1))
                 .scaleEffect(isActive ? 1.04 : 1.0)
-                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isActive)
+                .animation(.spring(response: 0.45, dampingFraction: 0.84), value: isActive)
         }
         .buttonStyle(.plain)
     }

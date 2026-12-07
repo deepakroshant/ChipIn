@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var showRequestFriends = false
     @State private var personSheet: PersonBalance? = nil
     @State private var debouncedRefreshTask: Task<Void, Never>?
+    @State private var hasLoaded = false
 
     private var accent: Color { Color(hex: accentColorHex) }
 
@@ -35,6 +36,9 @@ struct HomeView: View {
                         homeHeader
                             .padding(.horizontal)
                             .padding(.top, 4)
+                            .opacity(hasLoaded ? 1 : 0)
+                            .offset(y: hasLoaded ? 0 : 14)
+                            .animation(.easeOut(duration: 0.42), value: hasLoaded)
 
                         // Balance hero
                         BalanceHeroCard(
@@ -45,6 +49,9 @@ struct HomeView: View {
                             hideBalance: hideBalances
                         )
                         .padding(.horizontal)
+                        .opacity(hasLoaded ? 1 : 0)
+                        .offset(y: hasLoaded ? 0 : 18)
+                        .animation(.easeOut(duration: 0.44).delay(0.06), value: hasLoaded)
 
                         // People rail
                         if !vm.personBalances.isEmpty {
@@ -54,23 +61,22 @@ struct HomeView: View {
                                 onAddFriend: { showRequestFriends = true },
                                 accent: accent
                             )
+                            .opacity(hasLoaded ? 1 : 0)
+                            .offset(y: hasLoaded ? 0 : 18)
+                            .animation(.easeOut(duration: 0.44).delay(0.12), value: hasLoaded)
                         }
 
                         // Quick stats
                         QuickStatsGrid(
                             owedToYou: max(0, NSDecimalNumber(decimal: vm.overallNet).doubleValue),
                             youOwe: NSDecimalNumber(decimal: vm.pendingOwedCAD).doubleValue,
-                            streak: vm.streakDays,
                             hideBalance: hideBalances,
                             accent: accent
                         )
                         .padding(.horizontal)
-
-                        // AI suggest strip
-                        if !vm.simplifiedTransactions.isEmpty {
-                            AISuggestStrip(accent: accent)
-                                .padding(.horizontal)
-                        }
+                        .opacity(hasLoaded ? 1 : 0)
+                        .offset(y: hasLoaded ? 0 : 18)
+                        .animation(.easeOut(duration: 0.44).delay(0.18), value: hasLoaded)
 
                         // Error banner
                         if let errorMessage = vm.error {
@@ -94,8 +100,13 @@ struct HomeView: View {
                         // Recent activity
                         if !recentExpenses.isEmpty {
                             recentActivitySection
+                                .opacity(hasLoaded ? 1 : 0)
+                                .offset(y: hasLoaded ? 0 : 18)
+                                .animation(.easeOut(duration: 0.44).delay(0.24), value: hasLoaded)
                         } else if vm.personBalances.isEmpty && recentExpenses.isEmpty && !vm.isLoading {
                             emptyPlaceholder
+                                .opacity(hasLoaded ? 1 : 0)
+                                .animation(.easeOut(duration: 0.44).delay(0.18), value: hasLoaded)
                         }
                     }
                     .padding(.bottom, 24)
@@ -224,9 +235,9 @@ struct HomeView: View {
             }
             .padding(.horizontal)
 
-            VStack(spacing: 8) {
+            VStack(spacing: 0) {
                 ForEach(recentExpenses) { expense in
-                    ActivityMiniRow(expense: expense)
+                    ExpenseRow(expense: expense)
                         .padding(.horizontal)
                 }
             }
@@ -257,6 +268,9 @@ struct HomeView: View {
     private func loadAll(userId: UUID) async {
         await vm.load(currentUserId: userId)
         recentExpenses = await fetchRecentExpenses()
+        if !hasLoaded {
+            withAnimation { hasLoaded = true }
+        }
     }
 
     private func fetchRecentExpenses() async -> [Expense] {
@@ -367,22 +381,10 @@ private struct BalanceHeroCard: View {
         .onAppear {
             guard !appeared else { return }
             appeared = true
-            animateBalance()
+            withAnimation(.easeOut(duration: 0.7)) { displayBalance = balance }
         }
-        .onChange(of: balance) { _, _ in animateBalance() }
-    }
-
-    private func animateBalance() {
-        let target = balance
-        let steps = 60
-        let stepTime = 0.9 / Double(steps)
-        var step = 0
-        Timer.scheduledTimer(withTimeInterval: stepTime, repeats: true) { timer in
-            step += 1
-            let progress = Double(step) / Double(steps)
-            let eased = 1 - pow(1 - progress, 4)
-            displayBalance = target * eased
-            if step >= steps { timer.invalidate(); displayBalance = target }
+        .onChange(of: balance) { _, newValue in
+            withAnimation(.easeOut(duration: 0.45)) { displayBalance = newValue }
         }
     }
 
@@ -520,7 +522,6 @@ private struct PersonRailCard: View {
 private struct QuickStatsGrid: View {
     let owedToYou: Double
     let youOwe: Double
-    let streak: Int
     let hideBalance: Bool
     var accent: Color
 
@@ -529,57 +530,18 @@ private struct QuickStatsGrid: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                statTile(
-                    label: "Owed to you",
-                    value: fmt(owedToYou),
-                    valueColor: ChipInTheme.success,
-                    sub: owedToYou > 0 ? "from friends" : "all clear"
-                )
-                statTile(
-                    label: "You owe",
-                    value: fmt(youOwe),
-                    valueColor: youOwe > 50 ? ChipInTheme.danger : accent,
-                    sub: youOwe > 0 ? "to friends" : "nothing owed"
-                )
-            }
-
-            // Streak banner
-            HStack(spacing: 12) {
-                Text("🔥").font(.system(size: 28))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(streak)-day streak")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(ChipInTheme.label)
-                    Text("Keep settling to stay hot")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(ChipInTheme.secondaryLabel)
-                }
-                Spacer()
-                Text("+\(streak * 10)pts")
-                    .font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(ChipInTheme.tertiary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(ChipInTheme.tertiary.opacity(0.18))
-                    .overlay(
-                        Capsule().strokeBorder(ChipInTheme.tertiary.opacity(0.28), lineWidth: 1)
-                    )
-                    .clipShape(Capsule())
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 13)
-            .background(
-                LinearGradient(
-                    colors: [Color(hex: "#FBBF24").opacity(0.1), Color(hex: "#FF5F1F").opacity(0.06)],
-                    startPoint: .leading, endPoint: .trailing
-                )
+        HStack(spacing: 10) {
+            statTile(
+                label: "Owed to you",
+                value: fmt(owedToYou),
+                valueColor: ChipInTheme.success,
+                sub: owedToYou > 0 ? "from friends" : "all clear"
             )
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(ChipInTheme.tertiary.opacity(0.18), lineWidth: 1)
+            statTile(
+                label: "You owe",
+                value: fmt(youOwe),
+                valueColor: youOwe > 50 ? ChipInTheme.danger : accent,
+                sub: youOwe > 0 ? "to friends" : "nothing owed"
             )
         }
     }
@@ -603,83 +565,6 @@ private struct QuickStatsGrid: View {
         .padding(16)
         .background(ChipInTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-}
-
-// MARK: - AI Suggest Strip
-
-private struct AISuggestStrip: View {
-    var accent: Color
-    var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(hex: "#A855F7").opacity(0.12))
-                    .frame(width: 38, height: 38)
-                Text("✦")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Color(hex: "#A855F7"))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Chip suggests")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#A855F7"))
-                Text("Settle with multiple friends at once")
-                    .font(.system(size: 13))
-                    .foregroundStyle(ChipInTheme.secondaryLabel)
-            }
-            Spacer()
-            Text("View →")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Color(hex: "#A855F7"))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .background(ChipInTheme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color(hex: "#A855F7").opacity(0.2), lineWidth: 1)
-        )
-    }
-}
-
-// MARK: - Activity Mini Row
-
-private struct ActivityMiniRow: View {
-    let expense: Expense
-
-    private var emoji: String {
-        ExpenseCategory(rawValue: expense.category)?.emoji ?? "💸"
-    }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(ChipInTheme.elevated)
-                    .frame(width: 40, height: 40)
-                Text(emoji)
-                    .font(.system(size: 19))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(expense.title)
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(ChipInTheme.label)
-                    .lineLimit(1)
-                Text(expense.createdAt, style: .relative)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(ChipInTheme.tertiaryLabel)
-            }
-            Spacer()
-            Text("$\(String(format: "%.2f", NSDecimalNumber(decimal: expense.totalAmount).doubleValue))")
-                .font(.system(size: 14, weight: .bold, design: .rounded))
-                .foregroundStyle(ChipInTheme.secondaryLabel)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(ChipInTheme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 

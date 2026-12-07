@@ -10,7 +10,7 @@ struct ProfileView: View {
     @AppStorage("biometricEnabled") private var biometricEnabled = false
     @AppStorage("hideBalances") private var hideBalances = false
     @AppStorage("accentColor") private var accentColorHex = "#1ED760"
-    @AppStorage("forceDarkMode") private var forceDarkMode = true
+    @AppStorage("lightTheme") private var lightTheme = false
     @State private var interacContact = ""
     @State private var username = ""
     @State private var isSavingInterac = false
@@ -180,8 +180,8 @@ struct ProfileView: View {
 
                 // Appearance
                 Section {
-                    Toggle(isOn: $forceDarkMode) {
-                        Label("Force Dark Mode", systemImage: "moon.fill")
+                    Toggle(isOn: $lightTheme) {
+                        Label("Light Theme", systemImage: "sun.max.fill")
                             .foregroundStyle(ChipInTheme.label)
                     }
                     .tint(ChipInTheme.accent)

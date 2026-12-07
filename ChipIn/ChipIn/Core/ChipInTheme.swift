@@ -56,8 +56,8 @@ enum ChipInTheme {
     static let squircleRadius: CGFloat = 28
 
     // Animations
-    static let spring: Animation = .spring(response: 0.35, dampingFraction: 0.72)
-    static let easeDefault: Animation = .easeInOut(duration: 0.2)
+    static let spring: Animation = .spring(response: 0.5, dampingFraction: 0.86)
+    static let easeDefault: Animation = .easeInOut(duration: 0.3)
 
     // Avatar colors (deterministic by index) — matches design palette
     static let avatarColors: [Color] = [

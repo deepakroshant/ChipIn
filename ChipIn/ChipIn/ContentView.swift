@@ -144,21 +144,21 @@ private struct CITabBar: View {
         let isActive = selectedTab == tab.tag
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.84)) {
                 selectedTab = tab.tag
             }
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: tab.icon)
                     .font(.system(size: 20))
-                    .scaleEffect(isActive ? 1.18 : 1.0)
-                    .offset(y: isActive ? -1 : 0)
+                    .scaleEffect(isActive ? 1.14 : 1.0)
+                    .offset(y: isActive ? -2 : 0)
                 Text(tab.label)
                     .font(.system(size: 9.5, weight: isActive ? .bold : .regular))
             }
             .foregroundStyle(isActive ? accent : Color(hex: "#535353"))
             .frame(maxWidth: .infinity)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isActive)
+            .animation(.spring(response: 0.45, dampingFraction: 0.84), value: isActive)
         }
         .buttonStyle(.plain)
     }
