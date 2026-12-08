@@ -199,6 +199,16 @@ export function Sheet({ onClose, children }: { onClose: () => void; children: Re
   )
 }
 
+/** A photo shared into ChipIn from another app (Android share sheet → push-sw.js). Read once. */
+export async function takeSharedPhoto() {
+  const c = await caches.open('share')
+  const r = await c.match('/shared-receipt')
+  if (!r) return null
+  await c.delete('/shared-receipt')
+  const b = await r.blob()
+  return new File([b], 'receipt.jpg', { type: b.type || 'image/jpeg' })
+}
+
 /** Phone photo → small JPEG (base64): fast to upload, under the receipt function's and bucket's limits. */
 export async function toJpegBase64(file: File, max = 1600) {
   const bmp = await createImageBitmap(file)

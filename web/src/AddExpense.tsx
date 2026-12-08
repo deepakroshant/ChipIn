@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CURRENCIES, equalSplit, formatCAD, formatMoney, fromCents, itemSplit, parseAddParams, toCadCents, toCents, weightedSplit, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Repeat, type SplitType } from './supabase'
 import { NewGroup } from './Tabs'
-import { Avatar, CATEGORIES, Oops, Skeleton, back, catEmoji, go, toJpegBase64, toast, useLoad } from './ui'
+import { Avatar, CATEGORIES, Oops, Skeleton, back, catEmoji, go, takeSharedPhoto, toJpegBase64, toast, useLoad } from './ui'
 
 type Initial = {
   amount: string; title: string; groupId: string; spentOn: string; paidBy: string; category: string
@@ -51,7 +51,7 @@ export default function AddExpense({ me, search, editId }: { me: string; search:
       paidBy: me, category: 'Other', mode: 'equal', picked: null, exact: {}, repeat: '', currency: cur, rate: cur === 'CAD' ? '1' : '',
     }
   }
-  return <ExpenseForm key={srcId ?? 'new'} me={me} initial={initial} editId={editId}
+  return <ExpenseForm key={srcId ?? 'new'} me={me} initial={initial} editId={editId} shared={params.has('shared')}
     fromShortcut={params.has('text') || params.has('amount')} duplicate={!editId && !!srcId} />
 }
 
@@ -64,8 +64,8 @@ function Header({ title, onCancel }: { title: string; onCancel: () => void }) {
   )
 }
 
-function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
-  me: string; initial: Initial; editId?: string; fromShortcut: boolean; duplicate: boolean
+function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
+  me: string; initial: Initial; editId?: string; fromShortcut: boolean; duplicate: boolean; shared: boolean
 }) {
   const [amount, setAmount] = useState(initial.amount)
   const [title, setTitle] = useState(initial.title)
@@ -175,15 +175,18 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
       if (category === 'Other') setCategory('Food')
     } catch (e) { setError((e as Error).message) } finally { setScanning(false) }
   }
-  async function pickCurrency(c: string) {
+  async function loadRate(c: string) {
     picking.current = c
-    setCurrency(c); setRate(c === 'CAD' ? '1' : '')
     if (c === 'CAD') return
     try { const r = await api.rate(c); if (picking.current === c) setRate(String(r)) }
     catch (e) { if (picking.current === c) setError((e as Error).message) }
   }
-  // A default currency other than CAD: fetch today's rate once.
-  useEffect(() => { if (currency !== 'CAD' && !rate) pickCurrency(currency) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  function pickCurrency(c: string) { setCurrency(c); setRate(c === 'CAD' ? '1' : ''); loadRate(c) }
+  useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- loadRate only sets state after its fetch returns
+    if (currency !== 'CAD' && !rate) loadRate(currency) // a default currency other than CAD: today's rate
+    if (shared) takeSharedPhoto().then(f => f && scan(f), () => {}) // a receipt shared from another app (Android)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const toggleItem = (n: number, id: string) => setItems(list => list && list.map((it, i) => {
     if (i !== n) return it
     const who = whoFor(it)

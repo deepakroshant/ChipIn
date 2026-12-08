@@ -256,6 +256,16 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
     try { await api.addGuest(groupId, guest.trim()); toast(`Added ${guest.trim()}`, { icon: '👋' }); setGuest(''); onChanged() } catch (err) { setMsg((err as Error).message) }
     setAdding(false)
   }
+  // Android Chrome's contact picker: each name picked becomes a guest.
+  const contacts = (navigator as Navigator & { contacts?: { select(p: string[], o: { multiple: boolean }): Promise<{ name?: string[] }[]> } }).contacts
+  async function fromContacts() {
+    setMsg('')
+    try {
+      const names = (await contacts!.select(['name'], { multiple: true })).map(c => c.name?.[0]?.trim().slice(0, 40)).filter((n): n is string => !!n)
+      for (const n of names) await api.addGuest(groupId, n)
+      if (names.length) { toast(`Added ${names.join(', ')}`, { icon: '👋' }); onChanged() }
+    } catch (err) { if ((err as Error).name !== 'AbortError') setMsg((err as Error).message) }
+  }
   async function invite() {
     try {
       const url = `${location.origin}/join/${await api.invite(groupId, me)}`
@@ -277,6 +287,7 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
         <input className="input" placeholder="Or add by name (no app yet)" maxLength={40} value={guest}
           onChange={e => setGuest(e.target.value)} aria-label="Name of someone without the app" />
         <button className="btn ghost" disabled={!guest.trim() || adding}>{adding ? '…' : 'Add'}</button>
+        {contacts && <button type="button" className="btn ghost" aria-label="Add from your contacts" onClick={fromContacts}>📇</button>}
       </form>
       <p className="muted small" style={{ margin: '6px 4px 0' }}>Split with them now. When they join with your invite link, they pick their name and it all becomes theirs.</p>
       {msg && <p className="muted small">{msg}</p>}

@@ -8,7 +8,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
-        importScripts: ['push-sw.js'],  // lock-screen alerts (027, 031)
+        importScripts: ['push-sw.js'],  // lock-screen alerts (027, 031) and shared receipts
         runtimeCaching: [
           // Offline copy of what you last saw: fresh from the network when it answers within 4 s, else the saved copy.
           // ponytail: URL-keyed, so App.tsx drops it whenever a different person signs in on this phone.
@@ -46,6 +46,8 @@ export default defineConfig({
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
           { src: 'pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Android: share a receipt photo from Photos or Camera straight into a new expense (push-sw.js takes it).
+        share_target: { action: '/share-receipt', method: 'POST', enctype: 'multipart/form-data', params: { files: [{ name: 'receipt', accept: ['image/*'] }] } },
         // Long-press the home-screen icon (Android, desktop).
         shortcuts: [
           { name: 'Add an expense', short_name: 'Add', url: '/add', icons: [{ src: 'pwa-192.png', sizes: '192x192', type: 'image/png' }] },
