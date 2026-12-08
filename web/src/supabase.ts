@@ -8,7 +8,7 @@ export type Group = { id: string; name: string; emoji: string; colour: string; c
 export type Expense = {
   id: string; group_id: string | null; paid_by: string; title: string
   total_amount: number; currency: string; cad_amount: number; category: string; spent_on: string; created_at: string
-  created_by?: string | null; is_recurring?: boolean; recurrence_interval?: string | null
+  created_by?: string | null; is_recurring?: boolean; recurrence_interval?: string | null; receipt_url?: string | null
 }
 export type Comment = { id: string; expense_id: string; user_id: string; body: string; created_at: string }
 export type Template = { id: string; name: string; title: string; category: string; split_type: string }
@@ -139,8 +139,9 @@ export const api = {
     p_split_type: e.splitType, p_spent_on: e.spentOn, p_category: e.category,
     p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })),
   }))),
-  /** Splits, items, comments and reactions go with it (on delete cascade). */
+  /** Splits, items, comments and reactions go with it (on delete cascade); its receipt photo first. */
   deleteExpense: async (id: string) => {
+    await supabase.storage.from('receipts').remove([`${id}/receipt.jpg`]) // no photo: removes nothing
     const rows = await q<{ id: string }[]>(supabase.from('expenses').delete().eq('id', id).select('id'))
     if (!rows.length) throw new Error("You can't delete this expense.")
     flush()
@@ -175,6 +176,24 @@ export const api = {
     return count ?? 0
   },
   markRead: () => q<void>(supabase.from('notifications').update({ is_read: true }).eq('is_read', false)),
+  /** Receipt photo (028): private bucket, one per expense; anyone who can see the expense. */
+  uploadReceipt: async (expenseId: string, jpegBase64: string) => {
+    const path = `${expenseId}/receipt.jpg`
+    const { error } = await supabase.storage.from('receipts')
+      .upload(path, Uint8Array.from(atob(jpegBase64), c => c.charCodeAt(0)), { contentType: 'image/jpeg', upsert: true })
+    if (error) throw new Error("Couldn't upload the photo. Try again.")
+    await q(supabase.rpc('set_expense_receipt', { p_id: expenseId, p_path: path }))
+  },
+  removeReceipt: async (expenseId: string) => {
+    await q(supabase.rpc('set_expense_receipt', { p_id: expenseId, p_path: null }))
+    await supabase.storage.from('receipts').remove([`${expenseId}/receipt.jpg`])
+  },
+  /** A link to the photo that works for an hour. */
+  receiptUrl: async (path: string) => {
+    const { data, error } = await supabase.storage.from('receipts').createSignedUrl(path, 3600)
+    if (error) throw new Error(error.message)
+    return data.signedUrl
+  },
   /** Payer or receiver removes a payment (024); balances go back to before it. */
   deleteSettlement: (id: string) => told(q<void>(supabase.rpc('delete_settlement', { p_id: id }))),
   /** Any member, once everyone in the group is square (024). Takes its expenses and payments with it. */

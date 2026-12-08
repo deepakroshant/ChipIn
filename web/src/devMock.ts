@@ -54,13 +54,16 @@ export function installDevMock(supabaseUrl: string) {
     if (url.origin !== new URL(supabaseUrl).origin) return real(input, init)
     const path = url.pathname.replace(/^\/rest\/v1\//, '')
     const select = url.searchParams.get('select') ?? ''
-    const body = init?.body ? JSON.parse(String(init.body)) : {}
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {} // photos upload as bytes
     const single = (new Headers(init?.headers).get('Accept') ?? '').includes('object') // .single()
     console.info('[mock]', init?.method ?? 'GET', path, Object.keys(body).length ? body : '')
 
     if (path === '/functions/v1/parse-receipt') return json({ merchant: 'Pizzeria Libretto', subtotal: 52, tax: 6.76, tip: 8, total: 66.76,
       items: [{ name: 'Margherita', price: 19 }, { name: 'Diavola', price: 21 }, { name: 'Caesar salad', price: 12 }] })
     if (path === '/functions/v1/push') return json({ sent: 0 })
+    if (path.startsWith('/storage/v1/object/sign/')) return json({ signedURL: '/object/sign/receipt.jpg?token=mock' })
+    if (path.startsWith('/storage/v1/object/')) return json(init?.method === 'DELETE' ? [] : { Key: path })
+    if (path === 'rpc/set_expense_receipt') { Object.assign(expenses.find(e => e.id === body.p_id) ?? {}, { receipt_url: body.p_path }); return json(null) }
     if (path === '/auth/v1/settings') return json({ external: { email: true, google: true } })
     if (path.startsWith('/auth/')) return json({ user: { id: ME } })
     if (path === 'rpc/get_balances') return json([{ user_id: ROOMIE, net: 43.45 }, { user_id: MIHIR, net: 0 }].filter(r => r.net))

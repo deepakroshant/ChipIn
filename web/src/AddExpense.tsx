@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { equalSplit, formatCAD, fromCents, itemSplit, parseAddParams, toCents, weightedSplit, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Repeat, type SplitType } from './supabase'
 import { NewGroup } from './Tabs'
-import { CATEGORIES, back, catEmoji, go, useLoad } from './ui'
+import { CATEGORIES, back, catEmoji, go, toJpegBase64, useLoad } from './ui'
 
 type Initial = {
   amount: string; title: string; groupId: string; spentOn: string; paidBy: string; category: string
@@ -12,15 +12,6 @@ const REPEATS: [Repeat, string][] = [['', 'Never'], ['weekly', 'Weekly'], ['mont
 const today = () => new Date().toLocaleDateString('en-CA')
 const NONE = 'none' // "No group": split with friends directly
 type Item = { name: string; cents: Cents; who: string[] | null } // who null = everyone in the split
-
-/** Phone photo → small JPEG (base64) so the upload stays fast and under the function's limits. */
-async function toJpegBase64(file: File, max = 1600) {
-  const bmp = await createImageBitmap(file)
-  const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
-  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) })
-  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
-  return c.toDataURL('image/jpeg', 0.8).split(',')[1]
-}
 
 /**
  * Add, edit (/edit/:id) or duplicate (/add?dup=:id) an expense.
@@ -88,6 +79,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
   const [items, setItems] = useState<Item[] | null>(null)
   const [extra, setExtra] = useState<Cents>(0) // receipt tax + tip
   const [scanning, setScanning] = useState(false)
+  const [photo, setPhoto] = useState('') // the scanned receipt (JPEG base64), kept with the expense once saved
   const [newGroup, setNewGroup] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -146,7 +138,8 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
         back(`/e/${editId}`)
       }
       else {
-        await api.createExpense(input)
+        const row = await api.createExpense(input)
+        if (photo) await api.uploadReceipt(row.id, photo).catch(() => {}) // ponytail: the expense counts; the photo can be added again from its page
         const others = included.filter(id => id !== me)
         go(gid !== NONE ? `/g/${gid}` : others.length === 1 ? `/p/${others[0]}` : '/', true)
       }
@@ -157,7 +150,9 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
     if (!file) return
     setScanning(true); setError('')
     try {
-      const r = await api.scanReceipt(await toJpegBase64(file))
+      const jpeg = await toJpegBase64(file)
+      setPhoto(jpeg)
+      const r = await api.scanReceipt(jpeg)
       const list = r.items.map(i => ({ name: i.name, cents: Math.round(i.price * 100), who: null }))
       if (!list.length) throw new Error('No items found on that receipt.')
       const ex = Math.round((r.tax + r.tip) * 100)
@@ -200,6 +195,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
           <input type="file" accept="image/*" capture="environment" hidden disabled={scanning} onChange={e => scan(e.target.files?.[0])} />
         </label>
       )}
+      {photo && !scanning && <p className="muted small" style={{ textAlign: 'center', margin: '0 0 8px' }}>📎 The receipt photo is saved with this expense.</p>}
       <label className="field"><span>What was it?{title.trim() && !editId && !templates.data?.some(t => t.title === title.trim()) && (
           <button type="button" className="link-btn" style={{ float: 'right', padding: 0 }} disabled={saved} onClick={() =>
             api.saveTemplate(me, { name: title.trim(), title: title.trim(), category, split_type: mode === 'byItem' ? 'equal' : mode })

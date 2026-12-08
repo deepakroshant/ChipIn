@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, nextDue } from './money'
 import { api, displayName, toCentsN, type AppUser } from './supabase'
-import { Sheet, ago, back, catEmoji, go, useLoad } from './ui'
+import { Sheet, ago, back, catEmoji, go, toJpegBase64, useLoad } from './ui'
 
 // Must match the reactions.emoji check constraint (migration 011, same set as the iOS ReactionsBar).
 const EMOJIS = ['👍', '🔥', '😂', '🙏', '💀']
@@ -10,16 +10,18 @@ const EMOJIS = ['👍', '🔥', '😂', '🙏', '💀']
 export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
   const { data, error, reload } = useLoad(async () => {
     const [e, splits, comments, reactions] = await Promise.all([api.expense(id), api.splitsOf(id), api.comments(id), api.reactions(id)])
-    const [group, users] = await Promise.all([
+    const [group, users, photo] = await Promise.all([
       e.group_id ? api.group(e.group_id) : Promise.resolve(null),
       api.users([...new Set([e.paid_by, ...splits.map(s => s.userId), ...comments.map(c => c.user_id)])]),
+      e.receipt_url ? api.receiptUrl(e.receipt_url).catch(() => '') : Promise.resolve(''),
     ])
-    return { e, splits, comments, reactions, group, users: Object.fromEntries(users.map(u => [u.id, u])) as Record<string, AppUser> }
+    return { e, splits, comments, reactions, group, photo, users: Object.fromEntries(users.map(u => [u.id, u])) as Record<string, AppUser> }
   }, [id])
   const [confirm, setConfirm] = useState(false)
   const [text, setText] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [adding, setAdding] = useState(false)
 
   const top = (
     <header className="top">
@@ -44,6 +46,12 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
     setBusy(true)
     if (await run(() => api.deleteExpense(id))) back(e.group_id ? `/g/${e.group_id}` : '/')
     else { setBusy(false); setConfirm(false) }
+  }
+  async function addPhoto(file?: File) {
+    if (!file) return
+    setAdding(true)
+    if (await run(async () => api.uploadReceipt(id, await toJpegBase64(file)))) reload()
+    setAdding(false)
   }
   async function send(ev: React.FormEvent) {
     ev.preventDefault()
@@ -100,6 +108,19 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
           </li>
         ))}
       </ul>
+
+      <h2 className="section-title">Receipt</h2>
+      {data.photo ? (
+        <div className="card receipt-card">
+          <a href={data.photo} target="_blank" rel="noreferrer"><img src={data.photo} alt={`Receipt for ${e.title}`} /></a>
+          <button className="link-btn muted" onClick={() => run(() => api.removeReceipt(id)).then(reload)}>Remove photo</button>
+        </div>
+      ) : (
+        <label className={`btn ghost small receipt-add${adding ? ' busy' : ''}`}>
+          {adding ? 'Adding photo…' : e.receipt_url ? '📎 Photo unavailable · add again' : '📎 Add receipt photo'}
+          <input type="file" accept="image/*" hidden disabled={adding} onChange={ev => addPhoto(ev.target.files?.[0])} />
+        </label>
+      )}
 
       <h2 className="section-title">Comments</h2>
       <ul className="list">

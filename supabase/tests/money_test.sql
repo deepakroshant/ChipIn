@@ -378,5 +378,27 @@ select test.raises('push: only browser push services', $$select public.save_push
 select test.raises('push: no direct inserts', format('insert into public.push_subscriptions (endpoint, p256dh, auth, user_id) values (%L, %L, %L, %L)',
   'https://fcm.googleapis.com/fcm/send/x', 'k', 'a', :B));
 
+
+-- 20. receipt photos (028): always the expense's own photo; anyone who can see the expense can add one
+select test.login(:A);
+select (public.create_expense('Dinner', 20, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 10), jsonb_build_object('user_id', :B, 'amount', 10)), :G)).id as dinner \gset
+select public.set_expense_receipt(:'dinner', :'dinner' || '/receipt.jpg') as photo_set;
+select test.eq('receipt: saved on the expense', (select count(*) from public.expenses where id = :'dinner' and receipt_url = :'dinner' || '/receipt.jpg'), 1);
+select test.raises('receipt: another expense''s photo is refused',
+  format('select public.set_expense_receipt(%L, %L)', :'dinner', :'phone' || '/receipt.jpg'));
+select test.raises('receipt: no outside links, even when editing directly',
+  format('update public.expenses set receipt_url = %L where id = %L', 'https://example.com/x.jpg', :'dinner'));
+select test.login(:C);  -- S joined G by invite in section 11; C is in none of A's groups
+select test.raises('receipt: an outsider cannot set it', format('select public.set_expense_receipt(%L, %L)', :'dinner', :'dinner' || '/receipt.jpg'));
+select test.login(:B);
+select (public.create_expense('Taxi', 10, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 5), jsonb_build_object('user_id', :B, 'amount', 5)))).id as taxi \gset
+select public.set_expense_receipt(:'taxi', :'taxi' || '/receipt.jpg') as photo_by_recorder;
+select test.eq('receipt: whoever recorded a friend''s payment can add it',
+  (select count(*) from public.expenses where id = :'taxi' and receipt_url is not null), 1);
+select public.set_expense_receipt(:'taxi', null) as photo_removed;
+select test.eq('receipt: and remove it', (select count(*) from public.expenses where id = :'taxi' and receipt_url is null), 1);
+
 reset role;
 \echo 'money tests: all passed'

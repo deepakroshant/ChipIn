@@ -107,6 +107,15 @@ export function Sheet({ onClose, children }: { onClose: () => void; children: Re
   )
 }
 
+/** Phone photo → small JPEG (base64): fast to upload, under the receipt function's and bucket's limits. */
+export async function toJpegBase64(file: File, max = 1600) {
+  const bmp = await createImageBitmap(file)
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) })
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.8).split(',')[1]
+}
+
 type InstallEvent = Event & { prompt: () => Promise<void> }
 // Chrome, Edge and Android fire this once, early: keep it for our own Install button.
 let installEvent: InstallEvent | null = null
