@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase, api, displayName, type AppUser } from './supabase'
-import { syncPush } from './push'
-import { PasswordForm, TabBar, go, refresh, useLocation } from './ui'
+import { supabase, api, displayName, type AppUser, type Notice } from './supabase'
+import { pushOn, syncPush } from './push'
+import { NOTICE_ICON, OfflineBar, PasswordForm, TabBar, Toasts, go, noticeUrl, refresh, toast, useLocation } from './ui'
 import Home from './Home'
 import GroupScreen from './Group'
 import AddExpense from './AddExpense'
@@ -18,6 +18,13 @@ const DEMO = import.meta.env.DEV && sessionStorage.getItem('mock') === '1'
 const TAB_SCREENS: Record<string, (p: { me: string }) => React.ReactElement> = { '/': Home, '/activity': Activity, '/groups': Groups, '/insights': Insights }
 
 export default function App() {
+  return <><Screens /><Toasts /><OfflineBar /></>
+}
+
+/** A new notice while ChipIn is open pops up, unless this phone shows it as an alert already. */
+const popUp = (n: Notice) => pushOn().then(on => on || toast(n.body ?? 'Something changed', { icon: NOTICE_ICON[n.type] ?? '🔔', url: noticeUrl(n) }), () => {})
+
+function Screens() {
   const loc = useLocation()
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [onboarded, setOnboarded] = useState(() => localStorage.getItem('onboarded') === '1')
@@ -27,19 +34,19 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((e, s) => { setSession(s); if (e === 'PASSWORD_RECOVERY') setResetting(true) })
     return () => data.subscription.unsubscribe()
   }, [])
-  // A new notice for me (025) → every open screen reloads, and the Activity dot updates.
+  // A new notice for me (025) → every open screen reloads, the Activity dot updates, and it pops up.
   const uid = session?.user.id
   useEffect(() => {
     if (!uid || DEMO) return
     syncPush().catch(() => {})  // lock-screen alerts (027) follow whoever is signed in here
     navigator.storage?.persist?.().catch(() => {})  // ask the browser not to clear ChipIn's saved data when space runs low
     const ch = supabase.channel(`notices-${uid}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, refresh)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, p => { refresh(); popUp(p.new as Notice) })
       .subscribe()
     return () => { supabase.removeChannel(ch) }
   }, [uid])
 
-  if (session === undefined) return <div className="app center muted">Loading…</div>
+  if (session === undefined) return null // a moment: the saved sign-in is read from this phone
   if (!session) return <Login />
   if (resetting) return (
     <main className="app login glow-top">

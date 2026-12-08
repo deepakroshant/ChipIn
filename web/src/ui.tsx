@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { formatCAD, fromCents, toCents, type Cents } from './money'
-import { api, displayName, supabase, toCentsN, type AppUser, type Settlement } from './supabase'
+import { api, displayName, supabase, toCentsN, type AppUser, type Notice, type Settlement } from './supabase'
 
 // ponytail: 20-line router; swap for react-router if routes grow past a handful
 type Nav = 'forward' | 'back' | 'tab'
@@ -43,6 +43,86 @@ export const back = (fallback = '/') => (history.length > 1 ? history.back() : g
 
 // A tapped lock-screen alert while ChipIn is open: the service worker (push-sw.js) says where to go.
 navigator.serviceWorker?.addEventListener('message', e => typeof e.data?.go === 'string' && go(e.data.go))
+
+export const NOTICE_ICON: Record<string, string> = {
+  expense_added: '🧾', expense_edited: '✏️', expense_deleted: '🗑️', comment: '💬', payment: '💸',
+  payment_deleted: '↩️', group_deleted: '🗑️', member_added: '👋', member_joined: '👋',
+}
+/** Where a notice opens: expense notices the expense, group ones the group, the rest the person who did it.
+ *  (The push function's urlFor is the same rule.) */
+export const noticeUrl = (n: Pick<Notice, 'type' | 'reference_id' | 'actor_id'>) =>
+  n.reference_id ? `/${n.type.startsWith('member_') ? 'g' : 'e'}/${n.reference_id}` : n.actor_id ? `/p/${n.actor_id}` : null
+
+/** A tiny tap you can feel. Android only: iPhone Safari doesn't let websites vibrate. */
+export const buzz = () => navigator.vibrate?.(12)
+
+type Toast = { id: number; text: string; icon?: string; url?: string | null; out?: boolean }
+let toastId = 0
+/** A short pop-up at the top: "Payment recorded", or a new notice while ChipIn is open. Tap opens `url`. */
+export function toast(text: string, opts: { icon?: string; url?: string | null } = {}) {
+  dispatchEvent(new CustomEvent('chipin:toast', { detail: { id: ++toastId, text, ...opts } }))
+  buzz()
+}
+export function Toasts() {
+  const [list, setList] = useState<Toast[]>([])
+  useEffect(() => {
+    const on = (e: Event) => {
+      const t = (e as CustomEvent<Toast>).detail
+      setList(l => [...l.slice(-2), t])
+      setTimeout(() => setList(l => l.map(x => (x.id === t.id ? { ...x, out: true } : x))), 3700)
+      setTimeout(() => setList(l => l.filter(x => x.id !== t.id)), 4000)
+    }
+    addEventListener('chipin:toast', on)
+    return () => removeEventListener('chipin:toast', on)
+  }, [])
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {list.map(t => (
+        <button key={t.id} className={`toast${t.out ? ' out' : ''}`} onClick={() => { setList(l => l.filter(x => x.id !== t.id)); if (t.url) go(t.url) }}>
+          {t.icon && <span aria-hidden>{t.icon}</span>}<span>{t.text}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Grey shapes that shimmer where a screen's content will land. */
+export function Skeleton({ rows = 4, hero = true }: { rows?: number; hero?: boolean }) {
+  return (
+    <div aria-busy="true" aria-label="Loading">
+      {hero && <i className="sk sk-hero" />}
+      <div className="sk-list">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="sk-row"><i className="sk sk-dot" /><span><i className="sk sk-line" /><i className="sk sk-line short" /></span></div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** A load that failed with nothing saved to show: say so, and offer another go. */
+export function Oops({ error, retry }: { error: string; retry: () => void }) {
+  const offline = !navigator.onLine || /fetch|network|load failed/i.test(error)
+  return (
+    <div className="empty" role="alert">
+      <span style={{ fontSize: 36 }}>{offline ? '📡' : '😕'}</span>
+      <strong>{offline ? "You're offline" : "Couldn't load this"}</strong>
+      <span className="muted small">{offline ? 'No connection. Check your internet and try again.' : error}</span>
+      <button className="btn small" onClick={retry}>Try again</button>
+    </div>
+  )
+}
+
+/** A pill at the top while there's no connection. Screens keep showing what was saved (service worker). */
+export function OfflineBar() {
+  const [online, setOnline] = useState(navigator.onLine)
+  useEffect(() => {
+    const on = () => { setOnline(navigator.onLine); if (navigator.onLine) refresh() }
+    addEventListener('online', on); addEventListener('offline', on)
+    return () => { removeEventListener('online', on); removeEventListener('offline', on) }
+  }, [])
+  return online ? null : <div className="offline" role="status">📡 Offline · showing what was saved</div>
+}
 
 /** Something changed (a notice arrived, a payment was deleted): every loaded screen fetches again. */
 export const refresh = () => dispatchEvent(new Event('chipin:refresh'))
@@ -279,7 +359,7 @@ export function PaymentSheet({ me, s, who, group, onClose, onDone }: {
   const [error, setError] = useState('')
   async function remove() {
     setBusy(true); setError('')
-    try { await api.deleteSettlement(s.id); onDone() } catch (e) { setError((e as Error).message); setBusy(false) }
+    try { await api.deleteSettlement(s.id); toast('Payment deleted', { icon: '↩️' }); onDone() } catch (e) { setError((e as Error).message); setBusy(false) }
   }
   return (
     <Sheet onClose={onClose}>
@@ -347,7 +427,7 @@ export function SettleSheet({ me, from, to, cents, groupId, onClose, onDone }: {
   async function record() {
     if (!from || !to || !value) return
     setBusy(true); setError('')
-    try { await api.settle(from.id, to.id, value, groupId); onDone() } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+    try { await api.settle(from.id, to.id, value, groupId); toast(`${formatCAD(value)} payment recorded`, { icon: '💸' }); onDone() } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
   return (

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser } from './supabase'
-import { InstallSheet, Mascot, SettleSheet, Sheet, balancesHidden, catEmoji, go, useCountUp, useInstall, useLoad } from './ui'
+import { InstallSheet, Mascot, Oops, SettleSheet, Sheet, Skeleton, balancesHidden, catEmoji, go, useCountUp, useInstall, useLoad } from './ui'
 
 function greeting(h = new Date().getHours()) {
   return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : h >= 17 && h < 21 ? 'Good evening' : 'Good night'
@@ -50,7 +50,7 @@ export default function Home({ me }: { me: string }) {
             <div className={`amount num ${net < 0 ? 'neg' : 'pos'}`}>
               {!data ? '—' : hide ? '••••••' : `${shown < 0 ? '−' : '+'}${formatCAD(Math.abs(shown))}`}
             </div>
-            <div className="muted small">{net < 0 ? 'you owe money ↓' : net > 0 ? "you're owed money ↑" : 'all settled up'}</div>
+            <div className="muted small">{!data ? '\u00a0' : net < 0 ? 'you owe money ↓' : net > 0 ? "you're owed money ↑" : 'all settled up'}</div>
           </div>
           <Mascot cents={net} size={64} />
         </div>
@@ -61,7 +61,8 @@ export default function Home({ me }: { me: string }) {
         </div>
       </section>
 
-      {error && <p className="error">{error}</p>}
+      {error && <Oops error={error} retry={reload} />}
+      {!data && !error && <Skeleton hero={false} rows={3} />}
 
       {!!people.length && data && <>
         <h2 className="section-title">People</h2>
@@ -77,7 +78,7 @@ export default function Home({ me }: { me: string }) {
         </div>
       </>}
 
-      <div className="tiles">
+      {data && <div className="tiles">
         <div className="tile">
           <div className="eyebrow">Owed to you</div>
           <div className="tile-value num pos">{money(owedToMe)}</div>
@@ -88,7 +89,7 @@ export default function Home({ me }: { me: string }) {
           <div className={`tile-value num ${iOwe > 5000 ? 'neg' : 'pos'}`}>{money(iOwe)}</div>
           <div className="muted small">{iOwe ? 'to friends' : 'nothing owed'}</div>
         </div>
-      </div>
+      </div>}
 
       {install.show && !installOff && (
         <ul className="list" style={{ marginTop: 12 }}>

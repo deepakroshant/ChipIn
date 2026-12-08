@@ -2,8 +2,8 @@
 // ActivityFeedView, GroupsView, InsightsView and ProfileView (minus avatars, sounds, widgets, Face ID).
 import { useEffect, useState } from 'react'
 import { formatCAD, toCSV, type Cents } from './money'
-import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Notice, type Settlement } from './supabase'
-import { InstallSheet, PasswordForm, PaymentRow, PaymentSheet, Sheet, ago, back, catEmoji, go, groupLabel, useInstall, useLoad } from './ui'
+import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Settlement } from './supabase'
+import { InstallSheet, NOTICE_ICON, Oops, PasswordForm, PaymentRow, PaymentSheet, Sheet, Skeleton, ago, back, catEmoji, go, groupLabel, noticeUrl, toast, useInstall, useLoad } from './ui'
 import { ScoreCard } from './More'
 import { disablePush, enablePush, pushOn, pushSupported } from './push'
 
@@ -17,17 +17,6 @@ const groupNames = (groups: Group[]) => Object.fromEntries(groups.map(g => [g.id
 /* ---------------- Activity ---------------- */
 
 type Item = { id: string; at: string; e?: Expense; s?: Settlement }
-
-const NOTICE_ICON: Record<string, string> = {
-  expense_added: '🧾', expense_edited: '✏️', expense_deleted: '🗑️', comment: '💬', payment: '💸',
-  payment_deleted: '↩️', group_deleted: '🗑️', member_added: '👋', member_joined: '👋',
-}
-/** Expense notices open the expense, group ones the group, the rest the person who did it. */
-function openNotice(n: Notice) {
-  if (n.reference_id && n.type.startsWith('member_')) go(`/g/${n.reference_id}`)
-  else if (n.reference_id) go(`/e/${n.reference_id}`)
-  else if (n.actor_id) go(`/p/${n.actor_id}`)
-}
 
 export function Activity({ me }: { me: string }) {
   const { data, error, reload } = useLoad(async () => {
@@ -61,7 +50,8 @@ export function Activity({ me }: { me: string }) {
           <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}>{f[0].toUpperCase() + f.slice(1)}</button>
         ))}
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <Oops error={error} retry={reload} />}
+      {!data && !error && <Skeleton hero={false} rows={6} />}
       {found.data && !items.length && <p className="muted">No expenses match “{query.trim()}”.</p>}
       {data && !found.data && !items.length && <div className="empty"><span style={{ fontSize: 40 }}>🌊</span><strong>Your feed is quiet</strong>
         <span className="muted">Add an expense or settle up with a friend and it shows up here.</span></div>}
@@ -70,7 +60,7 @@ export function Activity({ me }: { me: string }) {
         <ul className="list">
           {data.notices.slice(0, more ? 20 : 5).map(n => (
             <li key={n.id}>
-              <button className={`row notice${n.is_read ? '' : ' unread'}`} onClick={() => openNotice(n)}>
+              <button className={`row notice${n.is_read ? '' : ' unread'}`} onClick={() => { const u = noticeUrl(n); if (u) go(u) }}>
                 <span className="emoji">{NOTICE_ICON[n.type] ?? '🔔'}</span>
                 <span className="main"><span className="title">{n.body ?? 'Something changed'}</span><span className="sub">{ago(n.created_at)}</span></span>
               </button>
@@ -108,7 +98,7 @@ const COLOURS = ['#A594FF', '#FF7A1A', '#4D9BFF', '#FFBF3C', '#FF4D6D']
 const EMOJIS = ['🏠', '✈️', '🍕', '🚗', '🎉', '💼', '👥', '🏕️']
 
 export function Groups({ me }: { me: string }) {
-  const { data, error } = useLoad(async () => {
+  const { data, error, reload } = useLoad(async () => {
     const groups = await api.myGroups(me)
     const nets = await Promise.all(groups.map(g => api.groupBalances(g.id).then(n => n[me] ?? 0)))
     return groups.map((g, i) => ({ ...g, net: nets[i] }))
@@ -118,7 +108,8 @@ export function Groups({ me }: { me: string }) {
   return (
     <main className="app">
       <Title action={<button className="btn small" onClick={() => setCreating(true)}>＋ New</button>}>Groups</Title>
-      {error && <p className="error">{error}</p>}
+      {error && <Oops error={error} retry={reload} />}
+      {!data && !error && <Skeleton hero={false} />}
       {data && !data.length && <div className="empty"><span style={{ fontSize: 40 }}>🏕️</span><strong>No groups yet</strong>
         <span className="muted">Make one for your apartment, a trip, or anything shared.</span>
         <button className="btn" onClick={() => setCreating(true)}>Create your first group</button></div>}
@@ -207,8 +198,8 @@ async function loadInsights(me: string) {
 export function Insights({ me }: { me: string }) {
   const { data, error, reload } = useLoad(() => loadInsights(me), [me])
   const [pay, setPay] = useState<Settlement | null>(null)
-  if (error) return <main className="app"><Title>Insights</Title><p className="error">{error}</p></main>
-  if (!data) return <main className="app"><Title>Insights</Title><p className="muted">Loading…</p></main>
+  if (error) return <main className="app"><Title>Insights</Title><Oops error={error} retry={reload} /></main>
+  if (!data) return <main className="app"><Title>Insights</Title><Skeleton /></main>
   const { myMonth, totalMonth, cats, donut, months, perMonth, maxMonth, together } = data
   const who = (id: string) => (id === me ? 'You' : displayName(data.users[id]))
 
@@ -315,7 +306,7 @@ export function Profile({ me }: { me: string }) {
   async function save(field: 'name' | 'username' | 'interac_contact', raw: string) {
     const value = field === 'username' ? raw.toLowerCase().replace(/[^a-z0-9_]/g, '') : raw.trim()
     if (!data || value === (data.user[field] ?? '')) return
-    try { await api.updateMe(me, { [field]: value || null }); setMsg('Saved'); reload() } catch (e) { setMsg((e as Error).message) }
+    try { await api.updateMe(me, { [field]: value || null }); setMsg(''); toast('Saved', { icon: '✅' }); reload() } catch (e) { setMsg((e as Error).message) }
   }
   const field = (label: string, key: 'name' | 'username' | 'interac_contact', placeholder: string, hint?: string) => data && (
     <label className="field"><span>{label}</span>
@@ -330,7 +321,8 @@ export function Profile({ me }: { me: string }) {
         <button className="icon-btn" aria-label="Back" onClick={() => back('/')}>←</button>
         <h1>Profile</h1>
       </header>
-      {error && <p className="error">{error}</p>}
+      {error && <Oops error={error} retry={reload} />}
+      {!data && !error && <Skeleton />}
       {data && <>
         <section className="hero-card" style={{ textAlign: 'center' }}>
           <div className="title" style={{ fontSize: 20, fontWeight: 800 }}>{displayName(data.user)}</div>

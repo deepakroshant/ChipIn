@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Settlement } from './supabase'
-import { PaymentRow, PaymentSheet, SettleSheet, back, catEmoji, go, groupLabel, useCountUp, useLoad } from './ui'
+import { Oops, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, toast, useCountUp, useLoad } from './ui'
 
 // Same list as the iOS BankApp (Services/SettlementService.swift): app link + website fallback.
 const BANKS = [
@@ -31,11 +31,10 @@ export default function Person({ me, id }: { me: string; id: string }) {
   }, [me, id])
   const [settle, setSettle] = useState(false)
   const [pay, setPay] = useState<Settlement | null>(null)
-  const [msg, setMsg] = useState('')
   const shown = useCountUp(data?.net ?? 0)
 
-  if (error) return <main className="app"><Top title="Friend" /><p className="error">{error}</p></main>
-  if (!data) return <main className="app"><Top title="" /><p className="muted">Loading…</p></main>
+  if (error) return <main className="app"><Top title="Friend" /><Oops error={error} retry={reload} /></main>
+  if (!data) return <main className="app"><Top title="" /><Skeleton /></main>
   const { user, net } = data
   const first = displayName(user).split(' ')[0]
   const meUser: AppUser = { id: me, name: 'You', username: null, email: '', interac_contact: null }
@@ -45,7 +44,7 @@ export default function Person({ me, id }: { me: string; id: string }) {
     const text = `Hey ${first}, quick reminder: you owe me ${formatCAD(net)} on ChipIn.`
     try {
       if (navigator.share) await navigator.share({ text })
-      else { await navigator.clipboard.writeText(text); setMsg('Reminder copied. Paste it in your chat.') }
+      else { await navigator.clipboard.writeText(text); toast('Reminder copied. Paste it in your chat.', { icon: '📋' }) }
     } catch { /* share sheet closed */ }
   }
 
@@ -61,7 +60,6 @@ export default function Person({ me, id }: { me: string; id: string }) {
           {net > 0 && <button className="btn ghost" onClick={remind}>📣 Remind</button>}
         </div>
       </section>
-      {msg && <p className="muted small">{msg}</p>}
 
       {net < 0 && <>
         <h2 className="section-title">Pay {first} by e-Transfer</h2>

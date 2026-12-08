@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { equalSplit, formatCAD, formatMoney, fromCents, itemSplit, parseAddParams, toCadCents, toCents, weightedSplit, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Repeat, type SplitType } from './supabase'
 import { NewGroup } from './Tabs'
-import { CATEGORIES, back, catEmoji, go, toJpegBase64, useLoad } from './ui'
+import { CATEGORIES, Oops, Skeleton, back, catEmoji, go, toJpegBase64, toast, useLoad } from './ui'
 
 type Initial = {
   amount: string; title: string; groupId: string; spentOn: string; paidBy: string; category: string
@@ -28,8 +28,8 @@ export default function AddExpense({ me, search, editId }: { me: string; search:
     return { e, splits }
   }, [srcId])
 
-  if (src.error) return <main className="app"><Header title="Expense" onCancel={() => back('/')} /><p className="error">{src.error}</p></main>
-  if (srcId && !src.data) return <main className="app"><Header title="Expense" onCancel={() => back('/')} /><p className="muted">Loading…</p></main>
+  if (src.error) return <main className="app"><Header title="Expense" onCancel={() => back('/')} /><Oops error={src.error} retry={src.reload} /></main>
+  if (srcId && !src.data) return <main className="app"><Header title="Expense" onCancel={() => back('/')} /><Skeleton hero={false} /></main>
 
   let initial: Initial
   if (src.data) {
@@ -146,12 +146,14 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
       if (editId) {
         await api.updateExpense(editId, input)
         if (repeat !== initial.repeat) await api.setRepeat(editId, repeat)
+        toast('Changes saved', { icon: '✅' })
         back(`/e/${editId}`)
       }
       else {
         const row = await api.createExpense(input)
         if (photo) await api.uploadReceipt(row.id, photo).catch(() => {}) // ponytail: the expense counts; the photo can be added again from its page
         const others = included.filter(id => id !== me)
+        toast(`Saved “${input.title}” · ${fmt(total)}`, { icon: '✅' })
         go(gid !== NONE ? `/g/${gid}` : others.length === 1 ? `/p/${others[0]}` : '/', true)
       }
     } catch (e) { setError((e as Error).message); setBusy(false) }

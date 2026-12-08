@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, formatMoney, nextDue } from './money'
 import { api, displayName, toCentsN, type AppUser } from './supabase'
-import { Sheet, ago, back, catEmoji, go, toJpegBase64, useLoad } from './ui'
+import { Oops, Sheet, Skeleton, ago, back, catEmoji, go, toJpegBase64, toast, useLoad } from './ui'
 
 // Must match the reactions.emoji check constraint (migration 011, same set as the iOS ReactionsBar).
 const EMOJIS = ['👍', '🔥', '😂', '🙏', '💀']
@@ -30,8 +30,8 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
       {data && <button className="link-btn" onClick={() => go(`/edit/${id}`)}>Edit</button>}
     </header>
   )
-  if (error) return <main className="app">{top}<p className="error">{error.includes('0 rows') ? 'This expense was deleted.' : error}</p></main>
-  if (!data) return <main className="app">{top}<p className="muted">Loading…</p></main>
+  if (error) return <main className="app">{top}{error.includes('0 rows') ? <p className="muted">This expense was deleted.</p> : <Oops error={error} retry={reload} />}</main>
+  if (!data) return <main className="app">{top}<Skeleton rows={3} /></main>
 
   const { e } = data
   const name = (uid: string) => (uid === me ? 'You' : displayName(data.users[uid]))
@@ -44,7 +44,7 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
 
   async function remove() {
     setBusy(true)
-    if (await run(() => api.deleteExpense(id))) back(e.group_id ? `/g/${e.group_id}` : '/')
+    if (await run(() => api.deleteExpense(id))) { toast(`Deleted “${e.title}”`, { icon: '🗑️' }); back(e.group_id ? `/g/${e.group_id}` : '/') }
     else { setBusy(false); setConfirm(false) }
   }
   async function addPhoto(file?: File) {

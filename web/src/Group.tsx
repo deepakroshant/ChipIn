@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, simplifyDebts, toCents, type Transfer } from './money'
 import { api, displayName, toCentsN, type AppUser, type Group } from './supabase'
-import { SettleSheet, Sheet, back, go, useCountUp, useLoad } from './ui'
+import { Oops, SettleSheet, Sheet, Skeleton, back, go, toast, useCountUp, useLoad } from './ui'
 
 export default function GroupScreen({ me, groupId }: { me: string; groupId: string }) {
   const { data, error, reload } = useLoad(async () => {
@@ -22,8 +22,8 @@ export default function GroupScreen({ me, groupId }: { me: string; groupId: stri
   const [settle, setSettle] = useState<Transfer | null>(null)
   const shownNet = useCountUp(data?.nets[me] ?? 0)
 
-  if (error) return <main className="app"><Top title="Group" /><p className="error">{error}</p></main>
-  if (!data) return <main className="app"><Top title="" /><p className="muted">Loading…</p></main>
+  if (error) return <main className="app"><Top title="Group" /><Oops error={error} retry={reload} /></main>
+  if (!data) return <main className="app"><Top title="" /><Skeleton /></main>
 
   const byId = Object.fromEntries(data.members.map(u => [u.id, u])) as Record<string, AppUser>
   const name = (id: string) => (id === me ? 'You' : displayName(byId[id]))
@@ -142,10 +142,10 @@ function GroupSettings({ me, group, myNet, square, onClose, onSaved }: {
     try { await api.updateGroup(group.id, { name: name.trim(), emoji, budget: b ? b / 100 : null }); onSaved() } catch (err) { setError((err as Error).message) }
   }
   async function leave() {
-    try { await api.removeMember(group.id, me); go('/groups', true, 'tab') } catch (err) { setError((err as Error).message) }
+    try { await api.removeMember(group.id, me); toast(`You left “${group.name}”`, { icon: '👋' }); go('/groups', true, 'tab') } catch (err) { setError((err as Error).message) }
   }
   async function remove() {
-    try { await api.deleteGroup(group.id); go('/groups', true, 'tab') } catch (err) { setError((err as Error).message) }
+    try { await api.deleteGroup(group.id); toast(`Deleted “${group.name}”`, { icon: '🗑️' }); go('/groups', true, 'tab') } catch (err) { setError((err as Error).message) }
   }
   if (ask) return (
     <Sheet onClose={onClose}>
@@ -186,6 +186,10 @@ function Balances({ me, groupId, members, nets, name, onSettle, onChanged }: {
 }) {
   const max = Math.max(1, ...members.map(m => Math.abs(nets[m.id] ?? 0)))
   const transfers = simplifyDebts(nets)
+  const [removing, setRemoving] = useState<AppUser | null>(null)
+  const [error, setError] = useState('')
+  const remove = (m: AppUser) => api.removeMember(groupId, m.id)
+    .then(() => { toast(`Removed ${displayName(m)}`); setRemoving(null); onChanged() }, (e: Error) => setError(e.message))
   return (
     <>
       <div className="list" style={{ padding: '6px 16px' }}>
@@ -195,8 +199,7 @@ function Balances({ me, groupId, members, nets, name, onSettle, onChanged }: {
           <div key={m.id} className="bar-row">
             <div className="who">
               <span>{name(m.id)}{m.is_guest && <span className="tag">guest</span>}{c === 0 && m.id !== me && (
-                <button className="link-btn muted" onClick={() => confirm(`Remove ${displayName(m)} from this group?`) &&
-                  api.removeMember(groupId, m.id).then(onChanged, (e: Error) => alert(e.message))}>Remove</button>)}</span>
+                <button className="link-btn muted" onClick={() => { setError(''); setRemoving(m) }}>Remove</button>)}</span>
               <span className={`num ${c > 0 ? 'pos' : c < 0 ? 'neg' : 'muted'}`}>{formatCAD(c)}</span>
             </div>
             {c !== 0 && <div className={`bar ${c > 0 ? 'pos' : 'neg'}`} style={{ width: `${(Math.abs(c) / max) * 100}%` }} />}
@@ -217,6 +220,17 @@ function Balances({ me, groupId, members, nets, name, onSettle, onChanged }: {
       </ul>
 
       <Members me={me} groupId={groupId} onChanged={onChanged} />
+      {removing && (
+        <Sheet onClose={() => setRemoving(null)}>
+          <h2 style={{ margin: '0 0 6px' }}>Remove {displayName(removing)}?</h2>
+          <p className="muted" style={{ marginTop: 0 }}>Their past expenses here stay as they are. You can add them again any time.</p>
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="stack">
+            <button className="btn block danger-fill" onClick={() => remove(removing)}>Remove from group</button>
+            <button className="btn ghost block" onClick={() => setRemoving(null)}>Cancel</button>
+          </div>
+        </Sheet>
+      )}
     </>
   )
 }
@@ -234,19 +248,19 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
     try { setResults(await api.searchUsers(query.trim())) } catch (err) { setMsg((err as Error).message) }
   }
   async function add(u: AppUser) {
-    try { await api.addMember(groupId, u.id); setResults([]); setQuery(''); onChanged() } catch (err) { setMsg((err as Error).message) }
+    try { await api.addMember(groupId, u.id); toast(`Added ${displayName(u)}`, { icon: '👋' }); setResults([]); setQuery(''); onChanged() } catch (err) { setMsg((err as Error).message) }
   }
   async function addGuest(e: React.FormEvent) {
     e.preventDefault()
     setMsg(''); setAdding(true)
-    try { await api.addGuest(groupId, guest.trim()); setGuest(''); onChanged() } catch (err) { setMsg((err as Error).message) }
+    try { await api.addGuest(groupId, guest.trim()); toast(`Added ${guest.trim()}`, { icon: '👋' }); setGuest(''); onChanged() } catch (err) { setMsg((err as Error).message) }
     setAdding(false)
   }
   async function invite() {
     try {
       const url = `${location.origin}/join/${await api.invite(groupId, me)}`
       if (navigator.share) await navigator.share({ title: 'Join my ChipIn group', url })
-      else { await navigator.clipboard.writeText(url); setMsg('Invite link copied (valid 7 days).') }
+      else { await navigator.clipboard.writeText(url); toast('Invite link copied · works for 7 days', { icon: '🔗' }) }
     } catch (err) { if ((err as Error).name !== 'AbortError') setMsg((err as Error).message) }
   }
 
