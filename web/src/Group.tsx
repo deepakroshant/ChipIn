@@ -109,7 +109,7 @@ export default function GroupScreen({ me, groupId }: { me: string; groupId: stri
         <SettleSheet me={me} groupId={groupId} cents={settle.cents} from={byId[settle.from]} to={byId[settle.to]}
           onClose={() => setSettle(null)} onDone={() => { setSettle(null); reload() }} />
       )}
-      {settings && <GroupSettings me={me} group={data.group} myNet={myNet} onClose={() => setSettings(false)} onSaved={() => { setSettings(false); reload() }} />}
+      {settings && <GroupSettings me={me} group={data.group} myNet={myNet} square={Object.values(data.nets).every(n => n === 0)} onClose={() => setSettings(false)} onSaved={() => { setSettings(false); reload() }} />}
     </main>
   )
 }
@@ -126,12 +126,15 @@ function Top({ title, action }: { title: string; action?: React.ReactNode }) {
 
 const EMOJIS = ['🏠', '✈️', '🍕', '🚗', '🎉', '💼', '👥', '🏕️']
 
-/** Rename, change icon, set a monthly budget (GroupBudgetView.swift), or leave the group. */
-function GroupSettings({ me, group, myNet, onClose, onSaved }: { me: string; group: Group; myNet: number; onClose: () => void; onSaved: () => void }) {
+/** Rename, change icon, set a monthly budget (GroupBudgetView.swift), leave, or delete the group. */
+function GroupSettings({ me, group, myNet, square, onClose, onSaved }: {
+  me: string; group: Group; myNet: number; square: boolean; onClose: () => void; onSaved: () => void
+}) {
   const [name, setName] = useState(group.name)
   const [emoji, setEmoji] = useState(group.emoji)
   const [budget, setBudget] = useState(group.budget ? String(group.budget) : '')
   const [error, setError] = useState('')
+  const [ask, setAsk] = useState(false)
   async function save(e: React.FormEvent) {
     e.preventDefault()
     const b = budget.trim() ? toCents(budget) : null
@@ -141,6 +144,20 @@ function GroupSettings({ me, group, myNet, onClose, onSaved }: { me: string; gro
   async function leave() {
     try { await api.removeMember(group.id, me); go('/groups', true, 'tab') } catch (err) { setError((err as Error).message) }
   }
+  async function remove() {
+    try { await api.deleteGroup(group.id); go('/groups', true, 'tab') } catch (err) { setError((err as Error).message) }
+  }
+  if (ask) return (
+    <Sheet onClose={onClose}>
+      <h2 style={{ margin: '0 0 6px' }}>Delete “{group.name}”?</h2>
+      <p className="muted" style={{ marginTop: 0 }}>Its expenses and payments are removed for everyone in it. This can't be undone.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="stack">
+        <button className="btn block danger-fill" onClick={remove}>Delete group</button>
+        <button className="btn ghost block" onClick={() => setAsk(false)}>Cancel</button>
+      </div>
+    </Sheet>
+  )
   return (
     <Sheet onClose={onClose}>
       <form className="stack" onSubmit={save}>
@@ -156,6 +173,8 @@ function GroupSettings({ me, group, myNet, onClose, onSaved }: { me: string; gro
         <button className="btn block" disabled={!name.trim()}>Save</button>
         <button type="button" className="btn ghost block danger" disabled={myNet !== 0} onClick={leave}>Leave group</button>
         {myNet !== 0 && <p className="muted small" style={{ margin: 0 }}>You can leave once your balance here is settled.</p>}
+        <button type="button" className="btn ghost block danger" disabled={!square} onClick={() => setAsk(true)}>Delete group</button>
+        {!square && <p className="muted small" style={{ margin: 0 }}>You can delete the group once everyone in it is settled up.</p>}
       </form>
     </Sheet>
   )

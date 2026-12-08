@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { formatCAD, toCSV, type Cents } from './money'
 import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Settlement } from './supabase'
-import { Sheet, ago, back, catEmoji, go, useLoad } from './ui'
+import { PasswordForm, PaymentRow, PaymentSheet, Sheet, ago, back, catEmoji, go, groupLabel, useLoad } from './ui'
 import { ScoreCard } from './More'
 
 const byId = (users: AppUser[]) => Object.fromEntries(users.map(u => [u.id, u])) as Record<string, AppUser>
@@ -11,18 +11,20 @@ const Title = ({ children, action }: { children: string; action?: React.ReactNod
   <header className="top"><h1>{children}</h1>{action}</header>
 )
 const vars = (i: number) => ({ '--i': i }) as React.CSSProperties
+const groupNames = (groups: Group[]) => Object.fromEntries(groups.map(g => [g.id, g.name])) as Record<string, string>
 
 /* ---------------- Activity ---------------- */
 
 type Item = { id: string; at: string; e?: Expense; s?: Settlement }
 
 export function Activity({ me }: { me: string }) {
-  const { data, error } = useLoad(async () => {
-    const [ex, st] = await Promise.all([api.allExpenses(35), api.settlements(me, 15)])
+  const { data, error, reload } = useLoad(async () => {
+    const [ex, st, groups] = await Promise.all([api.allExpenses(35), api.settlements(me, 15), api.myGroups(me)])
     const users = await api.users([...new Set([...ex.map(e => e.paid_by), ...st.flatMap(s => [s.from_user_id, s.to_user_id])])])
     const items: Item[] = [...ex.map(e => ({ id: e.id, at: e.created_at || e.spent_on, e })), ...st.map(s => ({ id: s.id, at: s.settled_at, s }))]
-    return { items: items.sort((a, b) => b.at.localeCompare(a.at)), users: byId(users) }
+    return { items: items.sort((a, b) => b.at.localeCompare(a.at)), users: byId(users), groups: groupNames(groups) }
   }, [me])
+  const [pay, setPay] = useState<Settlement | null>(null)
   const [filter, setFilter] = useState<'all' | 'expenses' | 'payments'>('all')
   const [query, setQuery] = useState('')
   const found = useLoad(async () => {
@@ -61,16 +63,11 @@ export function Activity({ me }: { me: string }) {
             </button>
           </li>
         ) : (
-          <li key={i.id} className="row" style={{ ...vars(n), cursor: 'default' }}>
-            <span className="emoji">💸</span>
-            <span className="main">
-              <span className="title">{i.s!.from_user_id === me ? `You paid ${name(i.s!.to_user_id)}` : `${name(i.s!.from_user_id)} paid ${i.s!.to_user_id === me ? 'you' : name(i.s!.to_user_id)}`}</span>
-              <span className="sub">Payment recorded · {ago(i.at)}</span>
-            </span>
-            <span className="end num pos"><strong>{formatCAD(toCentsN(i.s!.amount))}</strong></span>
-          </li>
+          <PaymentRow key={i.id} me={me} s={i.s!} who={name} group={groupLabel(i.s!, data?.groups ?? {})} onOpen={() => setPay(i.s!)} style={vars(n)} />
         ))}
       </ul>
+      {pay && <PaymentSheet me={me} s={pay} who={name} group={groupLabel(pay, data?.groups ?? {})}
+        onClose={() => setPay(null)} onDone={() => { setPay(null); reload() }} />}
     </main>
   )
 }
@@ -152,8 +149,8 @@ const monthName = (k: string) => new Date(k + '-15').toLocaleString('en-CA', { m
 
 /** All Insights numbers, worked out once per load (not during render). */
 async function loadInsights(me: string) {
-  const [ex, splits, st] = await Promise.all([api.allExpenses(), api.allSplits(), api.settlements(me, 20)])
-  const users = byId(await api.users([...new Set(splits.map(s => s.userId).filter(id => id !== me))]))
+  const [ex, splits, st, groups] = await Promise.all([api.allExpenses(), api.allSplits(), api.settlements(me, 20), api.myGroups(me)])
+  const users = byId(await api.users([...new Set([...splits.map(s => s.userId), ...st.flatMap(s => [s.from_user_id, s.to_user_id])].filter(id => id !== me))]))
   const mine = new Map(splits.filter(s => s.userId === me).map(s => [s.expenseId, s.cents]))
   const share = (list: Expense[]) => list.reduce((s, e) => s + (mine.get(e.id) ?? 0), 0)
   const thisMonth = monthKey(new Date().toLocaleDateString('en-CA'))
@@ -174,14 +171,16 @@ async function loadInsights(me: string) {
   for (const s of splits) if (s.userId !== me && mine.has(s.expenseId)) counts[s.userId] = (counts[s.userId] ?? 0) + 1
   const together = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5)
 
-  return { st, users, myMonth, totalMonth, cats, donut: stops.join(', '), months, perMonth, maxMonth: Math.max(1, ...perMonth), together }
+  return { st, users, groups: groupNames(groups), myMonth, totalMonth, cats, donut: stops.join(', '), months, perMonth, maxMonth: Math.max(1, ...perMonth), together }
 }
 
 export function Insights({ me }: { me: string }) {
-  const { data, error } = useLoad(() => loadInsights(me), [me])
+  const { data, error, reload } = useLoad(() => loadInsights(me), [me])
+  const [pay, setPay] = useState<Settlement | null>(null)
   if (error) return <main className="app"><Title>Insights</Title><p className="error">{error}</p></main>
   if (!data) return <main className="app"><Title>Insights</Title><p className="muted">Loading…</p></main>
   const { myMonth, totalMonth, cats, donut, months, perMonth, maxMonth, together } = data
+  const who = (id: string) => (id === me ? 'You' : displayName(data.users[id]))
 
   return (
     <main className="app">
@@ -236,14 +235,12 @@ export function Insights({ me }: { me: string }) {
         <h2 className="section-title">Settlement history</h2>
         <ul className="list">
           {data.st.map((s, i) => (
-            <li key={s.id} className="row" style={{ ...vars(i), cursor: 'default' }}>
-              <span className="emoji">💸</span>
-              <span className="main"><span className="title">{new Date(s.settled_at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}</span></span>
-              <span className="end num pos"><strong>{formatCAD(toCentsN(s.amount))}</strong></span>
-            </li>
+            <PaymentRow key={s.id} me={me} s={s} who={who} group={groupLabel(s, data.groups)} onOpen={() => setPay(s)} style={vars(i)} />
           ))}
         </ul>
       </>}
+      {pay && <PaymentSheet me={me} s={pay} who={who} group={groupLabel(pay, data.groups)}
+        onClose={() => setPay(null)} onDone={() => { setPay(null); reload() }} />}
     </main>
   )
 }
@@ -254,7 +251,7 @@ export function Insights({ me }: { me: string }) {
 async function exportCSV(me: string) {
   const [ex, splits, st, groups] = await Promise.all([api.allExpenses(), api.allSplits(), api.settlements(me), api.myGroups(me)])
   const users = byId(await api.users([...new Set([...ex.map(e => e.paid_by), ...st.flatMap(s => [s.from_user_id, s.to_user_id])])]))
-  const gName = Object.fromEntries(groups.map(g => [g.id, g.name]))
+  const gName = groupNames(groups)
   const mine = new Map(splits.filter(s => s.userId === me).map(s => [s.expenseId, s.cents]))
   const who = (id: string) => (id === me ? 'You' : displayName(users[id]))
   const money = (c: Cents) => (c / 100).toFixed(2)
@@ -280,6 +277,7 @@ export function Profile({ me }: { me: string }) {
   }, [me])
   const [hide, setHide] = useState(() => localStorage.getItem('hideBalances') === '1')
   const [msg, setMsg] = useState('')
+  const [pwDone, setPwDone] = useState(false)
 
   async function save(field: 'name' | 'username' | 'interac_contact', raw: string) {
     const value = field === 'username' ? raw.toLowerCase().replace(/[^a-z0-9_]/g, '') : raw.trim()
@@ -317,6 +315,12 @@ export function Profile({ me }: { me: string }) {
           {field('Username', 'username', 'yourname', 'Friends can find you by @username')}
           {field('Interac e-Transfer contact', 'interac_contact', 'Email or phone', 'Shown to people settling up with you')}
           {msg && <p className="muted small">{msg}</p>}
+        </div>
+
+        <h2 className="section-title">Password</h2>
+        <div className="card" style={{ padding: 16 }}>
+          <PasswordForm cta="Change password" onDone={() => setPwDone(true)} />
+          {pwDone && <p className="pos small" role="status" style={{ marginBottom: 0 }}>Password changed.</p>}
         </div>
 
         <h2 className="section-title">Privacy</h2>

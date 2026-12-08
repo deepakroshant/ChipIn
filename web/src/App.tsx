@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, api } from './supabase'
-import { TabBar, go, useLocation } from './ui'
+import { PasswordForm, TabBar, go, useLocation } from './ui'
 import Home from './Home'
 import GroupScreen from './Group'
 import AddExpense from './AddExpense'
@@ -11,20 +11,29 @@ import { ImportSplitwise, Onboarding, ShortcutGuide, Wrapped } from './More'
 import { Activity, Groups, Insights, Profile } from './Tabs'
 
 const ID = '([0-9a-f-]{36})'
+// Read before supabase-js swaps the reset link's #access_token…&type=recovery for a session.
+const RESET_LINK = location.hash.includes('type=recovery')
 const TAB_SCREENS: Record<string, (p: { me: string }) => React.ReactElement> = { '/': Home, '/activity': Activity, '/groups': Groups, '/insights': Insights }
 
 export default function App() {
   const loc = useLocation()
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [onboarded, setOnboarded] = useState(() => localStorage.getItem('onboarded') === '1')
+  const [resetting, setResetting] = useState(RESET_LINK)
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    const { data } = supabase.auth.onAuthStateChange((e, s) => { setSession(s); if (e === 'PASSWORD_RECOVERY') setResetting(true) })
     return () => data.subscription.unsubscribe()
   }, [])
 
   if (session === undefined) return <div className="app center muted">Loading…</div>
   if (!session) return <Login />
+  if (resetting) return (
+    <main className="app login glow-top">
+      <div className="login-hero"><img className="logo big" src="/pwa-192.png" alt="" /><h1>Set a new password</h1></div>
+      <div className="card login-card"><PasswordForm cta="Save password" onDone={() => setResetting(false)} /></div>
+    </main>
+  )
 
   if (!onboarded) return <Onboarding onDone={() => { localStorage.setItem('onboarded', '1'); setOnboarded(true) }} />
 
@@ -53,7 +62,7 @@ function friendly(raw: string) {
   if (s.includes('email not confirmed')) return 'Confirm your email first, then sign in.'
   if (s.includes('password should be at least')) return 'Password needs at least 6 characters.'
   if (s.includes('rate limit') || s.includes('too many')) return 'Too many tries. Wait a minute and try again.'
-  if (s.includes('not authorized')) return "We can't email that address yet. Sign in with your password instead."
+  if (s.includes('not authorized')) return "We can't send email to that address yet."
   if (s.includes('fetch') || s.includes('network')) return 'No connection. Check your internet and retry.'
   return raw
 }
@@ -85,6 +94,12 @@ function Login() {
     setError(''); setNote('')
     const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: redirectTo, shouldCreateUser: false } })
     if (error) setError(friendly(error.message)); else setNote(`Sign-in link sent to ${email.trim()}.`)
+  }
+  async function forgot() {
+    if (!email.trim()) return setError('Type your email first.')
+    setError(''); setNote('')
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: location.origin + '/' })
+    if (error) setError(friendly(error.message)); else setNote('Check your email for a reset link.')
   }
   async function withGoogle() {
     const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })
@@ -126,6 +141,7 @@ function Login() {
           </button>
         )}
         {mode === 'in' && <button type="button" className="link-btn muted" onClick={magicLink}>Email me a sign-in link instead</button>}
+        {mode === 'in' && <button type="button" className="link-btn muted" onClick={forgot}>Forgot password?</button>}
       </div>
     </main>
   )

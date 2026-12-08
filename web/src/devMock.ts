@@ -69,6 +69,8 @@ export function installDevMock(supabaseUrl: string) {
       if (old) Object.assign(old, row); else expenses.unshift(row)
       return json(row)
     }
+    if (path === 'rpc/delete_settlement') { settlements.splice(settlements.findIndex(x => x.id === body.p_id), 1); return json(null) }
+    if (path === 'rpc/delete_group') { groups.splice(groups.findIndex(x => x.id === body.p_id), 1); return json(null) }
     if (path.startsWith('rpc/')) return json({})
     if (path === 'group_members' && select.startsWith('groups')) return json(groups.map(g => ({ groups: g })))
     if (path === 'group_members' && select.startsWith('users')) return json(users.map(u => ({ users: u })))

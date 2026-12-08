@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, type Cents } from './money'
-import { api, displayName, toCentsN, type AppUser } from './supabase'
-import { SettleSheet, back, catEmoji, go, useCountUp, useLoad } from './ui'
+import { api, displayName, toCentsN, type AppUser, type Settlement } from './supabase'
+import { PaymentRow, PaymentSheet, SettleSheet, back, catEmoji, go, groupLabel, useCountUp, useLoad } from './ui'
 
 // Same list as the iOS BankApp (Services/SettlementService.swift): app link + website fallback.
 const BANKS = [
@@ -18,7 +18,7 @@ const BANKS = [
 /** You and one friend: the balance, every shared expense and payment, settle / remind / pay. Port of PersonDetailView.swift. */
 export default function Person({ me, id }: { me: string; id: string }) {
   const { data, error, reload } = useLoad(async () => {
-    const [[user], nets, ex, splits, st] = await Promise.all([api.users([id]), api.balances(), api.allExpenses(), api.allSplits(), api.settlements(me)])
+    const [[user], nets, ex, splits, st, groups] = await Promise.all([api.users([id]), api.balances(), api.allExpenses(), api.allSplits(), api.settlements(me), api.myGroups(me)])
     const share = (eid: string, uid: string) => splits.find(s => s.expenseId === eid && s.userId === uid)?.cents
     const rows = ex.flatMap(e => {
       // + = they owe me for this one
@@ -27,9 +27,10 @@ export default function Person({ me, id }: { me: string; id: string }) {
       return []
     })
     const pays = st.filter(s => (s.from_user_id === id && s.to_user_id === me) || (s.from_user_id === me && s.to_user_id === id))
-    return { user: user as AppUser | undefined, net: nets[id] ?? 0, rows, pays }
+    return { user: user as AppUser | undefined, net: nets[id] ?? 0, rows, pays, groups: Object.fromEntries(groups.map(g => [g.id, g.name])) as Record<string, string> }
   }, [me, id])
   const [settle, setSettle] = useState(false)
+  const [pay, setPay] = useState<Settlement | null>(null)
   const [msg, setMsg] = useState('')
   const shown = useCountUp(data?.net ?? 0)
 
@@ -38,6 +39,7 @@ export default function Person({ me, id }: { me: string; id: string }) {
   const { user, net } = data
   const first = displayName(user).split(' ')[0]
   const meUser: AppUser = { id: me, name: 'You', username: null, email: '', interac_contact: null }
+  const who = (uid: string) => (uid === me ? 'You' : first)
 
   async function remind() {
     const text = `Hey ${first}, quick reminder: you owe me ${formatCAD(net)} on ChipIn.`
@@ -94,14 +96,7 @@ export default function Person({ me, id }: { me: string; id: string }) {
           </li>
         ))}
         {data.pays.map(s => (
-          <li key={s.id} className="row" style={{ cursor: 'default' }}>
-            <span className="emoji">💸</span>
-            <span className="main">
-              <span className="title">{s.from_user_id === me ? `You paid ${first}` : `${first} paid you`}</span>
-              <span className="sub">{new Date(s.settled_at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-            </span>
-            <span className="end num pos"><strong>{formatCAD(toCentsN(s.amount))}</strong></span>
-          </li>
+          <PaymentRow key={s.id} me={me} s={s} who={who} group={groupLabel(s, data.groups)} onOpen={() => setPay(s)} />
         ))}
       </ul>
       {!data.rows.length && !data.pays.length && <p className="muted">Nothing shared with {first} yet.</p>}
@@ -110,6 +105,8 @@ export default function Person({ me, id }: { me: string; id: string }) {
         <SettleSheet me={me} cents={Math.abs(net)} from={net > 0 ? user : meUser} to={net > 0 ? meUser : user}
           onClose={() => setSettle(false)} onDone={() => { setSettle(false); reload() }} />
       )}
+      {pay && <PaymentSheet me={me} s={pay} who={who} group={groupLabel(pay, data.groups)}
+        onClose={() => setPay(null)} onDone={() => { setPay(null); reload() }} />}
     </main>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { formatCAD, fromCents, toCents, type Cents } from './money'
-import { api, displayName, type AppUser } from './supabase'
+import { api, displayName, supabase, toCentsN, type AppUser, type Settlement } from './supabase'
 
 // ponytail: 20-line router; swap for react-router if routes grow past a handful
 type Nav = 'forward' | 'back' | 'tab'
@@ -160,6 +160,87 @@ export function TabBar({ path }: { path: string }) {
       <button className="tab-fab" aria-label="Add expense" onClick={() => go('/add')}>+</button>
       {TABS.slice(2).map(tab)}
     </nav>
+  )
+}
+
+/** Where a payment counted: its group's name, or outside groups (024 spreads those over group debts). */
+export const groupLabel = (s: Settlement, names: Record<string, string>) =>
+  s.group_id ? names[s.group_id] ?? 'A group' : 'Outside groups'
+
+/** A payment in any list: who paid whom, where, when. Tap to see or delete it. */
+export function PaymentRow({ me, s, who, group, onOpen, style }: {
+  me: string; s: Settlement; who: (id: string) => string; group: string; onOpen: () => void; style?: React.CSSProperties
+}) {
+  return (
+    <li style={style}>
+      <button className="row" onClick={onOpen}>
+        <span className="emoji">💸</span>
+        <span className="main">
+          <span className="title">{who(s.from_user_id)} paid {s.to_user_id === me ? 'you' : who(s.to_user_id)}</span>
+          <span className="sub">{group} · {ago(s.settled_at)}</span>
+        </span>
+        <span className="end num pos"><strong>{formatCAD(toCentsN(s.amount))}</strong></span>
+      </button>
+    </li>
+  )
+}
+
+/** One recorded payment. Either person can delete it if it was a mistake (delete_settlement, 024). */
+export function PaymentSheet({ me, s, who, group, onClose, onDone }: {
+  me: string; s: Settlement; who: (id: string) => string; group: string; onClose: () => void; onDone: () => void
+}) {
+  const [ask, setAsk] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function remove() {
+    setBusy(true); setError('')
+    try { await api.deleteSettlement(s.id); onDone() } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
+  return (
+    <Sheet onClose={onClose}>
+      <h2 style={{ margin: '0 0 6px' }}>{ask ? 'Delete this payment?' : `💸 ${formatCAD(toCentsN(s.amount))}`}</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        {ask ? "Balances go back to how they were before this payment. This can't be undone." : <>
+          {who(s.from_user_id)} paid {s.to_user_id === me ? 'you' : who(s.to_user_id)}<br />
+          {new Date(s.settled_at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })} · {group}</>}
+      </p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="stack">
+        {ask ? <>
+          <button className="btn block danger-fill" disabled={busy} onClick={remove}>{busy ? 'Deleting…' : 'Delete payment'}</button>
+          <button className="btn ghost block" onClick={() => setAsk(false)}>Cancel</button>
+        </> : <button className="btn ghost block danger" onClick={() => setAsk(true)}>🗑 Delete payment</button>}
+      </div>
+    </Sheet>
+  )
+}
+
+/** New password, typed twice. Used by the reset-link screen and Profile → Password. */
+export function PasswordForm({ cta, onDone }: { cta: string; onDone: () => void }) {
+  const [a, setA] = useState('')
+  const [b, setB] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    if (a !== b) return setError("The two passwords don't match.")
+    setBusy(true); setError('')
+    const { error } = await supabase.auth.updateUser({ password: a })
+    setBusy(false)
+    if (error) return setError(error.message)
+    setA(''); setB(''); onDone()
+  }
+  const box = (value: string, set: (v: string) => void, label: string) => (
+    <input className="input" type="password" required minLength={6} autoComplete="new-password" placeholder={label} aria-label={label}
+      value={value} onChange={e => { set(e.target.value); setError('') }} />
+  )
+  return (
+    <form className="stack" onSubmit={save}>
+      {box(a, setA, 'New password (6+ characters)')}
+      {box(b, setB, 'Type it again')}
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn block" disabled={busy}>{busy ? 'Saving…' : cta}</button>
+    </form>
   )
 }
 

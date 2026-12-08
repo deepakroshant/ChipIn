@@ -148,4 +148,8 @@ export const api = {
   unreact: (id: string) => q(supabase.from('reactions').delete().eq('id', id)),
   settle: (from: string, to: string, cents: Cents, groupId?: string) =>
     q(supabase.rpc('settle_up', { p_from: from, p_to: to, p_amount: fromCents(cents), p_group_id: groupId ?? null })),
+  /** Payer or receiver removes a payment (024); balances go back to before it. */
+  deleteSettlement: (id: string) => q<void>(supabase.rpc('delete_settlement', { p_id: id })),
+  /** Any member, once everyone in the group is square (024). Takes its expenses and payments with it. */
+  deleteGroup: (id: string) => q<void>(supabase.rpc('delete_group', { p_id: id })),
 }

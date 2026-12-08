@@ -212,5 +212,67 @@ select test.eq('reaction: outsider sees nothing', (select count(*) from public.r
 select test.raises('reaction: outsider cannot react',
   format('insert into public.reactions (expense_id, user_id, emoji) values (%L, %L, %L)', :'rent_id', :C, '🔥'));
 
+-- 15. A payment made outside a group pays off group debts, biggest first (024); undo; no direct writes
+reset role;
+insert into auth.users (id, email) values
+  ('99999999-0000-0000-0000-000000000001', 'x@test.dev'),
+  ('99999999-0000-0000-0000-000000000002', 'y@test.dev');
+insert into public.groups (id, name, created_by) values
+  ('99999999-0000-0000-0000-0000000000a1', 'House', '99999999-0000-0000-0000-000000000001'),
+  ('99999999-0000-0000-0000-0000000000a2', 'Trip', '99999999-0000-0000-0000-000000000001');
+insert into public.group_members (group_id, user_id) values
+  ('99999999-0000-0000-0000-0000000000a1', '99999999-0000-0000-0000-000000000001'),
+  ('99999999-0000-0000-0000-0000000000a1', '99999999-0000-0000-0000-000000000002'),
+  ('99999999-0000-0000-0000-0000000000a2', '99999999-0000-0000-0000-000000000001'),
+  ('99999999-0000-0000-0000-0000000000a2', '99999999-0000-0000-0000-000000000002');
+set role authenticated;
+\set X '''99999999-0000-0000-0000-000000000001'''
+\set Y '''99999999-0000-0000-0000-000000000002'''
+\set G1 '''99999999-0000-0000-0000-0000000000a1'''
+\set G2 '''99999999-0000-0000-0000-0000000000a2'''
+select test.login(:X);
+select public.create_expense('Hydro', 40, :X, jsonb_build_array(
+  jsonb_build_object('user_id', :X, 'amount', 20), jsonb_build_object('user_id', :Y, 'amount', 20)), :G1) is not null as created;
+select public.create_expense('Snacks', 10, :X, jsonb_build_array(
+  jsonb_build_object('user_id', :X, 'amount', 5), jsonb_build_object('user_id', :Y, 'amount', 5)), :G2) is not null as created;
+select test.login(:Y);
+select public.settle_up(:Y, :X, 30) is not null as settled;
+select test.eq('pay outside groups: House debt cleared', test.gbal(:G1, :Y), 0);
+select test.eq('pay outside groups: Trip debt cleared', test.gbal(:G2, :Y), 0);
+select test.eq('pay outside groups: 3 rows (20 House, 5 Trip, 5 extra)', (select count(*) from public.settlements where from_user_id = :Y), 3);
+select test.eq('pay outside groups: extra stays outside groups',
+  (select amount from public.settlements where from_user_id = :Y and group_id is null), 5);
+select id as extra_id from public.settlements where from_user_id = :Y and group_id is null \gset
+select test.login(:X);
+select test.eq('overpaid: X now owes Y 5', test.bal(:Y), -5);
+select test.login(:S);
+select test.raises('undo: stranger cannot delete a payment', format('select public.delete_settlement(%L)', :'extra_id'));
+select test.login(:X);
+select public.delete_settlement(:'extra_id') as undone;
+select test.eq('undo: X and Y square again', test.bal(:Y), 0);
+select test.eq('undo: square pair shows as settled', (select count(*) from public.expense_splits where user_id = :Y and is_settled), 2);
+select test.raises('direct insert into settlements is blocked',
+  format('insert into public.settlements (from_user_id, to_user_id, amount) values (%L, %L, -50)', :X, :Y));
+
+-- 16. delete_group (024): any member, only once everyone in it is square; plain deletes do nothing
+select public.create_expense('Pizza', 10, :X, jsonb_build_array(
+  jsonb_build_object('user_id', :X, 'amount', 5), jsonb_build_object('user_id', :Y, 'amount', 5)), :G2) is not null as created;
+select test.raises('delete group: blocked while someone owes', format('select public.delete_group(%L)', :G2));
+select public.settle_up(:Y, :X, 5, :G2) is not null as settled;
+select test.login(:S);
+select test.raises('delete group: non-member rejected', format('select public.delete_group(%L)', :G2));
+select test.login(:Y);
+update public.groups set name = 'Trip 2026' where id = :G2;
+select test.eq('member can rename a group', (select count(*) from public.groups where name = 'Trip 2026'), 1);
+delete from public.groups where id = :G2;
+select test.eq('plain delete leaves the group', (select count(*) from public.groups where id = :G2), 1);
+select public.delete_group(:G2) as deleted;
+reset role;
+select test.eq('delete group: gone', (select count(*) from public.groups where id = :G2), 0);
+select test.eq('delete group: its expenses gone', (select count(*) from public.expenses where title in ('Snacks', 'Pizza')), 0);
+select test.eq('delete group: its payments gone', (select count(*) from public.settlements where group_id = :G2), 0);
+set role authenticated;
+select test.eq('delete group: X and Y still square', test.bal(:X), 0);
+
 reset role;
 \echo 'money tests: all passed'
