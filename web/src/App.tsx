@@ -32,6 +32,7 @@ export default function App() {
   useEffect(() => {
     if (!uid || DEMO) return
     syncPush().catch(() => {})  // lock-screen alerts (027) follow whoever is signed in here
+    navigator.storage?.persist?.().catch(() => {})  // ask the browser not to clear ChipIn's saved data when space runs low
     const ch = supabase.channel(`notices-${uid}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, refresh)
       .subscribe()

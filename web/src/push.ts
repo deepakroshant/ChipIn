@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { platform } from './ui'
 
 // Lock-screen alerts (027). The browser holds the subscription; the server keeps a copy for whoever is signed in.
 const KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined
@@ -17,9 +18,16 @@ async function save(sub: PushSubscription) {
   if (error) throw new Error(error.message)
 }
 
+// Said no once? The browser won't ask again, so say where the switch is on that phone.
+const BLOCKED = {
+  ios: 'Alerts are off for ChipIn. Open the Settings app → Notifications → ChipIn → turn on Allow Notifications, then try again.',
+  android: 'Alerts are blocked. Long-press the ChipIn icon → App info → Notifications → turn them on (in Chrome: ⋮ → Settings → Site settings → Notifications → allow ChipIn), then try again.',
+  other: 'Alerts are blocked. Allow notifications for ChipIn in your browser settings, then try again.',
+}[platform]
+
 /** Call straight from the tap: iPhone only asks for permission inside one. */
 export async function enablePush() {
-  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Alerts are blocked. Allow notifications for ChipIn in your settings, then try again.')
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error(BLOCKED)
   const r = await reg()
   if (!r) throw new Error('Reload ChipIn and try again.')
   const key = Uint8Array.from(atob(KEY!.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))

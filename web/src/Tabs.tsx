@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { formatCAD, toCSV, type Cents } from './money'
 import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Notice, type Settlement } from './supabase'
-import { IosInstallSheet, PasswordForm, PaymentRow, PaymentSheet, Sheet, ago, back, catEmoji, go, groupLabel, useInstall, useLoad } from './ui'
+import { InstallSheet, PasswordForm, PaymentRow, PaymentSheet, Sheet, ago, back, catEmoji, go, groupLabel, useInstall, useLoad } from './ui'
 import { ScoreCard } from './More'
 import { disablePush, enablePush, pushOn, pushSupported } from './push'
 
@@ -356,7 +356,7 @@ export function Profile({ me }: { me: string }) {
           {pwDone && <p className="pos small" role="status" style={{ marginBottom: 0 }}>Password changed.</p>}
         </div>
 
-        <Alerts iosBrowser={install.show && install.ios} />
+        <Alerts iosBrowser={install.show && install.how === 'ios'} />
 
         <h2 className="section-title">Privacy</h2>
         <label className="card toggle-row">
@@ -372,13 +372,13 @@ export function Profile({ me }: { me: string }) {
 
         <h2 className="section-title">Tools</h2>
         <ul className="list">
-          {install.show && <li><button className="row" onClick={() => (install.ios ? setHowTo(true) : install.prompt())}><span className="emoji">📲</span><span className="main"><span className="title">Install the app</span><span className="sub">Home screen icon, opens full screen</span></span><span className="end muted">→</span></button></li>}
+          {install.show && <li><button className="row" onClick={() => (install.how ? setHowTo(true) : install.prompt())}><span className="emoji">📲</span><span className="main"><span className="title">Install the app</span><span className="sub">Home screen icon, opens full screen</span></span><span className="end muted">→</span></button></li>}
           <li><button className="row" onClick={() => go('/import')}><span className="emoji">📥</span><span className="main"><span className="title">Import from Splitwise</span><span className="sub">Start with your current balances</span></span><span className="end muted">→</span></button></li>
           <li><button className="row" onClick={() => go('/shortcut')}><span className="emoji">🚕</span><span className="main"><span className="title">Auto-add Uber rides</span><span className="sub">iPhone Shortcut, one tap to save</span></span><span className="end muted">→</span></button></li>
           <li><button className="row" onClick={() => go('/wrapped')}><span className="emoji">🎁</span><span className="main"><span className="title">Your Wrapped</span><span className="sub">Your year in splits</span></span><span className="end muted">→</span></button></li>
         </ul>
         <Templates me={me} />
-        {howTo && <IosInstallSheet onClose={() => setHowTo(false)} />}
+        {howTo && install.how && <InstallSheet how={install.how} onClose={() => setHowTo(false)} />}
 
         <button className="btn ghost block" style={{ marginTop: 24, color: 'var(--neg)' }} onClick={async () => { await disablePush().catch(() => {}); go('/', true); supabase.auth.signOut() }}>Sign out</button>
         <button className="link-btn muted" style={{ display: 'block', margin: '12px auto 0' }} onClick={() => setBye(true)}>Delete my account</button>

@@ -124,9 +124,12 @@ type InstallEvent = Event & { prompt: () => Promise<void> }
 let installEvent: InstallEvent | null = null
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e as InstallEvent; dispatchEvent(new Event('chipin:install')) })
 // iPadOS Safari says "Macintosh"; touch points tell it from a Mac.
-const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+const UA = navigator.userAgent
+export const platform = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) ? 'ios' : /Android/.test(UA) ? 'android' : 'other'
+type How = 'ios' | 'android'
 
-/** "Install app": the browser's own prompt where there is one; iPhone has none, so `ios` means show the steps. */
+/** "Install app": the browser's own prompt where there is one (Chrome on Android, desktop), otherwise
+ *  `how` says which steps to show: iPhone never has a prompt, and on Android it may be used up or missing. */
 export function useInstall() {
   const [, bump] = useState(0)
   useEffect(() => {
@@ -135,21 +138,28 @@ export function useInstall() {
     return () => removeEventListener('chipin:install', on)
   }, [])
   const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+  const how: How | null = installEvent || platform === 'other' ? null : platform
   return {
-    show: !standalone && (!!installEvent || IOS),
-    ios: IOS && !installEvent,
+    show: !standalone && (!!installEvent || !!how),
+    how,
     prompt: async () => { if (installEvent) { await installEvent.prompt(); installEvent = null; bump(n => n + 1) } },
   }
 }
 
-export function IosInstallSheet({ onClose }: { onClose: () => void }) {
+export function InstallSheet({ how, onClose }: { how: How; onClose: () => void }) {
   return (
     <Sheet onClose={onClose}>
       <h2 style={{ margin: '0 0 6px' }}>📲 Add ChipIn to your home screen</h2>
       <ol className="steps">
-        <li>In Safari, tap <b>Share</b> (the square with an arrow).</li>
-        <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
-        <li>Tap <b>Add</b>. ChipIn now opens full screen, like an app.</li>
+        {how === 'ios' ? <>
+          <li>Tap <b>Share</b> (the square with an arrow pointing up).</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+          <li>Tap <b>Add</b>. ChipIn now opens full screen, like an app.</li>
+        </> : <>
+          <li>In Chrome, tap <b>⋮</b> at the top right.</li>
+          <li>Tap <b>Add to home screen</b> (or <b>Install app</b>).</li>
+          <li>Tap <b>Install</b>. ChipIn now sits with your other apps and opens full screen.</li>
+        </>}
       </ol>
       <button className="btn block" onClick={onClose}>Got it</button>
     </Sheet>
