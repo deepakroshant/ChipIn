@@ -186,3 +186,13 @@ export function personality(f: { paidCats: string[]; involved: number; oldestDeb
   if (f.paidCats.length && top / f.paidCats.length > 0.7) return { name: 'The Regular', emoji: '🍕', line: "Creature of habit, and there's nothing wrong with that." }
   return { name: 'The Fair One', emoji: '⚖️', line: 'You settle fast. Your friends love you for it.' }
 }
+
+/** Next date of a repeating expense, same rule as next_due() in migration 026 (month steps clamp: Jan 31 → Feb 28). */
+export function nextDue(iso: string, every: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const t = new Date(Date.UTC(y, m - 1, d))
+  const months = every === 'monthly' ? 1 : every === 'yearly' ? 12 : 0
+  if (months) { t.setUTCMonth(t.getUTCMonth() + months); if (t.getUTCDate() !== d) t.setUTCDate(0) }
+  else t.setUTCDate(t.getUTCDate() + (every === 'weekly' ? 7 : every === 'biweekly' ? 14 : 1))
+  return t.toISOString().slice(0, 10)
+}

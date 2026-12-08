@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, api } from './supabase'
-import { PasswordForm, TabBar, go, useLocation } from './ui'
+import { PasswordForm, TabBar, go, refresh, useLocation } from './ui'
 import Home from './Home'
 import GroupScreen from './Group'
 import AddExpense from './AddExpense'
@@ -13,6 +13,7 @@ import { Activity, Groups, Insights, Profile } from './Tabs'
 const ID = '([0-9a-f-]{36})'
 // Read before supabase-js swaps the reset link's #access_token…&type=recovery for a session.
 const RESET_LINK = location.hash.includes('type=recovery')
+const DEMO = import.meta.env.DEV && sessionStorage.getItem('mock') === '1'
 const TAB_SCREENS: Record<string, (p: { me: string }) => React.ReactElement> = { '/': Home, '/activity': Activity, '/groups': Groups, '/insights': Insights }
 
 export default function App() {
@@ -25,6 +26,15 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((e, s) => { setSession(s); if (e === 'PASSWORD_RECOVERY') setResetting(true) })
     return () => data.subscription.unsubscribe()
   }, [])
+  // A new notice for me (025) → every open screen reloads, and the Activity dot updates.
+  const uid = session?.user.id
+  useEffect(() => {
+    if (!uid || DEMO) return
+    const ch = supabase.channel(`notices-${uid}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, refresh)
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [uid])
 
   if (session === undefined) return <div className="app center muted">Loading…</div>
   if (!session) return <Login />

@@ -41,13 +41,23 @@ export function ago(iso: string) {
 
 export const back = (fallback = '/') => (history.length > 1 ? history.back() : go(fallback, true))
 
-/** Load data with loading + error state; `reload` re-runs it. */
+/** Something changed (a notice arrived, a payment was deleted): every loaded screen fetches again. */
+export const refresh = () => dispatchEvent(new Event('chipin:refresh'))
+
+/** Load data with loading + error state; `reload` re-runs it. Also re-runs on refresh() and when the app
+ *  comes back to the front. A failed re-run keeps what's on screen; errors show only when there's nothing yet. */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [state, setState] = useState<{ data?: T; error?: string; n: number }>({ n: 0 })
   useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && setState(s => ({ ...s, n: s.n + 1 }))
+    addEventListener('chipin:refresh', again)
+    document.addEventListener('visibilitychange', again)
+    return () => { removeEventListener('chipin:refresh', again); document.removeEventListener('visibilitychange', again) }
+  }, [])
+  useEffect(() => {
     let live = true
     fn().then(data => live && setState(s => ({ ...s, data, error: undefined })))
-      .catch((e: Error) => live && setState(s => ({ ...s, error: e.message })))
+      .catch((e: Error) => live && setState(s => (s.data === undefined ? { ...s, error: e.message } : s)))
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, state.n])
@@ -94,6 +104,43 @@ export function Sheet({ onClose, children }: { onClose: () => void; children: Re
     <dialog ref={ref} className="sheet" onClose={onClose} onClick={e => e.target === ref.current && onClose()}>
       <div className="sheet-body">{children}</div>
     </dialog>
+  )
+}
+
+type InstallEvent = Event & { prompt: () => Promise<void> }
+// Chrome, Edge and Android fire this once, early: keep it for our own Install button.
+let installEvent: InstallEvent | null = null
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e as InstallEvent; dispatchEvent(new Event('chipin:install')) })
+// iPadOS Safari says "Macintosh"; touch points tell it from a Mac.
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+
+/** "Install app": the browser's own prompt where there is one; iPhone has none, so `ios` means show the steps. */
+export function useInstall() {
+  const [, bump] = useState(0)
+  useEffect(() => {
+    const on = () => bump(n => n + 1)
+    addEventListener('chipin:install', on)
+    return () => removeEventListener('chipin:install', on)
+  }, [])
+  const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+  return {
+    show: !standalone && (!!installEvent || IOS),
+    ios: IOS && !installEvent,
+    prompt: async () => { if (installEvent) { await installEvent.prompt(); installEvent = null; bump(n => n + 1) } },
+  }
+}
+
+export function IosInstallSheet({ onClose }: { onClose: () => void }) {
+  return (
+    <Sheet onClose={onClose}>
+      <h2 style={{ margin: '0 0 6px' }}>📲 Add ChipIn to your home screen</h2>
+      <ol className="steps">
+        <li>In Safari, tap <b>Share</b> (the square with an arrow).</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+        <li>Tap <b>Add</b>. ChipIn now opens full screen, like an app.</li>
+      </ol>
+      <button className="btn block" onClick={onClose}>Got it</button>
+    </Sheet>
   )
 }
 
@@ -146,12 +193,28 @@ const ICONS: Record<string, ReactNode> = {
 }
 const TABS = [['/', 'Home', 'home'], ['/activity', 'Activity', 'bell'], ['/groups', 'Groups', 'groups'], ['/insights', 'Insights', 'chart']] as const
 
-/** iOS-style bottom tab bar with the raised + in the middle (port of CITabBar in ContentView.swift). */
+/** iOS-style bottom tab bar with the raised + in the middle (port of CITabBar in ContentView.swift).
+ *  An orange dot on Activity (and the home-screen icon badge) while there are unread notices. */
 export function TabBar({ path }: { path: string }) {
+  const [unread, setUnread] = useState(0)
+  useEffect(() => {
+    const check = () => api.unread().then(n => {
+      setUnread(n)
+      if ('setAppBadge' in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {})
+    }, () => {})
+    check()
+    for (const ev of ['chipin:refresh', 'chipin:badge']) addEventListener(ev, check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      for (const ev of ['chipin:refresh', 'chipin:badge']) removeEventListener(ev, check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [])
   const tab = ([to, label, icon]: (typeof TABS)[number]) => (
     <button key={to} className="tab" aria-current={path === to ? 'page' : undefined} onClick={() => path !== to && go(to, true, 'tab')}>
       <svg viewBox="0 0 24 24" width="22" height="22" fill={path === to ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden>{ICONS[icon]}</svg>
       <span>{label}</span>
+      {to === '/activity' && unread > 0 && <i className="tab-dot" aria-label={`${unread} new`} />}
     </button>
   )
   return (

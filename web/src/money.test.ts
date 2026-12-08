@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chipScore, equalSplit, itemSplit, personality, parseAddParams, parseCSV, parseReceiptTotal, simplifyDebts, splitwiseBalances, toCents, toCSV, weightedSplit } from './money'
+import { chipScore, equalSplit, itemSplit, nextDue, personality, parseAddParams, parseCSV, parseReceiptTotal, simplifyDebts, splitwiseBalances, toCents, toCSV, weightedSplit } from './money'
 
 describe('weightedSplit', () => {
   it('splits by shares and always sums to the total', () => {
@@ -131,5 +131,14 @@ describe('chipScore + personality', () => {
     expect(personality({ paidCats: ['Food', 'Rent', 'Fun', 'Travel'], involved: 10, oldestDebtDays: 0 }).name).toBe('The Wild Card')
     expect(personality({ paidCats: ['Food', 'Food', 'Food', 'Food'], involved: 10, oldestDebtDays: 0 }).name).toBe('The Regular')
     expect(personality({ paidCats: [], involved: 3, oldestDebtDays: 0 }).name).toBe('The Fair One')
+  })
+})
+
+describe('nextDue', () => {
+  it('steps like Postgres date + interval, clamping short months', () => {
+    expect(nextDue('2027-01-31', 'monthly')).toBe('2027-02-28')
+    expect(nextDue('2028-02-29', 'yearly')).toBe('2029-02-28')
+    expect(nextDue('2026-12-28', 'weekly')).toBe('2027-01-04')
+    expect(nextDue('2026-12-08', 'monthly')).toBe('2027-01-08')
   })
 })

@@ -2,8 +2,8 @@
 // ActivityFeedView, GroupsView, InsightsView and ProfileView (minus avatars, sounds, widgets, Face ID).
 import { useState } from 'react'
 import { formatCAD, toCSV, type Cents } from './money'
-import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Settlement } from './supabase'
-import { PasswordForm, PaymentRow, PaymentSheet, Sheet, ago, back, catEmoji, go, groupLabel, useLoad } from './ui'
+import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Notice, type Settlement } from './supabase'
+import { IosInstallSheet, PasswordForm, PaymentRow, PaymentSheet, Sheet, ago, back, catEmoji, go, groupLabel, useInstall, useLoad } from './ui'
 import { ScoreCard } from './More'
 
 const byId = (users: AppUser[]) => Object.fromEntries(users.map(u => [u.id, u])) as Record<string, AppUser>
@@ -17,14 +17,28 @@ const groupNames = (groups: Group[]) => Object.fromEntries(groups.map(g => [g.id
 
 type Item = { id: string; at: string; e?: Expense; s?: Settlement }
 
+const NOTICE_ICON: Record<string, string> = {
+  expense_added: '🧾', expense_edited: '✏️', expense_deleted: '🗑️', comment: '💬', payment: '💸',
+  payment_deleted: '↩️', group_deleted: '🗑️', member_added: '👋', member_joined: '👋',
+}
+/** Expense notices open the expense, group ones the group, the rest the person who did it. */
+function openNotice(n: Notice) {
+  if (n.reference_id && n.type.startsWith('member_')) go(`/g/${n.reference_id}`)
+  else if (n.reference_id) go(`/e/${n.reference_id}`)
+  else if (n.actor_id) go(`/p/${n.actor_id}`)
+}
+
 export function Activity({ me }: { me: string }) {
   const { data, error, reload } = useLoad(async () => {
-    const [ex, st, groups] = await Promise.all([api.allExpenses(35), api.settlements(me, 15), api.myGroups(me)])
+    const [ex, st, groups, notices] = await Promise.all([api.allExpenses(35), api.settlements(me, 15), api.myGroups(me), api.notices(20)])
+    // Seen now: clear the dot (they stay bold on this screen until it reloads).
+    if (notices.some(n => !n.is_read)) api.markRead().then(() => dispatchEvent(new Event('chipin:badge')), () => {})
     const users = await api.users([...new Set([...ex.map(e => e.paid_by), ...st.flatMap(s => [s.from_user_id, s.to_user_id])])])
     const items: Item[] = [...ex.map(e => ({ id: e.id, at: e.created_at || e.spent_on, e })), ...st.map(s => ({ id: s.id, at: s.settled_at, s }))]
-    return { items: items.sort((a, b) => b.at.localeCompare(a.at)), users: byId(users), groups: groupNames(groups) }
+    return { items: items.sort((a, b) => b.at.localeCompare(a.at)), users: byId(users), groups: groupNames(groups), notices }
   }, [me])
   const [pay, setPay] = useState<Settlement | null>(null)
+  const [more, setMore] = useState(false)
   const [filter, setFilter] = useState<'all' | 'expenses' | 'payments'>('all')
   const [query, setQuery] = useState('')
   const found = useLoad(async () => {
@@ -50,6 +64,21 @@ export function Activity({ me }: { me: string }) {
       {found.data && !items.length && <p className="muted">No expenses match “{query.trim()}”.</p>}
       {data && !found.data && !items.length && <div className="empty"><span style={{ fontSize: 40 }}>🌊</span><strong>Your feed is quiet</strong>
         <span className="muted">Add an expense or settle up with a friend and it shows up here.</span></div>}
+      {filter === 'all' && !found.data && !!data?.notices.length && <>
+        <h2 className="section-title">For you</h2>
+        <ul className="list">
+          {data.notices.slice(0, more ? 20 : 5).map(n => (
+            <li key={n.id}>
+              <button className={`row notice${n.is_read ? '' : ' unread'}`} onClick={() => openNotice(n)}>
+                <span className="emoji">{NOTICE_ICON[n.type] ?? '🔔'}</span>
+                <span className="main"><span className="title">{n.body ?? 'Something changed'}</span><span className="sub">{ago(n.created_at)}</span></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {!more && data.notices.length > 5 && <button className="link-btn" onClick={() => setMore(true)}>Show more</button>}
+        <h2 className="section-title">Everything</h2>
+      </>}
       <ul className="list" key={filter}>
         {items.map((i, n) => i.e ? (
           <li key={i.id} style={vars(n)}>
@@ -278,6 +307,8 @@ export function Profile({ me }: { me: string }) {
   const [hide, setHide] = useState(() => localStorage.getItem('hideBalances') === '1')
   const [msg, setMsg] = useState('')
   const [pwDone, setPwDone] = useState(false)
+  const install = useInstall()
+  const [howTo, setHowTo] = useState(false)
 
   async function save(field: 'name' | 'username' | 'interac_contact', raw: string) {
     const value = field === 'username' ? raw.toLowerCase().replace(/[^a-z0-9_]/g, '') : raw.trim()
@@ -337,11 +368,13 @@ export function Profile({ me }: { me: string }) {
 
         <h2 className="section-title">Tools</h2>
         <ul className="list">
+          {install.show && <li><button className="row" onClick={() => (install.ios ? setHowTo(true) : install.prompt())}><span className="emoji">📲</span><span className="main"><span className="title">Install the app</span><span className="sub">Home screen icon, opens full screen</span></span><span className="end muted">→</span></button></li>}
           <li><button className="row" onClick={() => go('/import')}><span className="emoji">📥</span><span className="main"><span className="title">Import from Splitwise</span><span className="sub">Start with your current balances</span></span><span className="end muted">→</span></button></li>
           <li><button className="row" onClick={() => go('/shortcut')}><span className="emoji">🚕</span><span className="main"><span className="title">Auto-add Uber rides</span><span className="sub">iPhone Shortcut, one tap to save</span></span><span className="end muted">→</span></button></li>
           <li><button className="row" onClick={() => go('/wrapped')}><span className="emoji">🎁</span><span className="main"><span className="title">Your Wrapped</span><span className="sub">Your year in splits</span></span><span className="end muted">→</span></button></li>
         </ul>
         <Templates me={me} />
+        {howTo && <IosInstallSheet onClose={() => setHowTo(false)} />}
 
         <button className="btn ghost block" style={{ marginTop: 24, color: 'var(--neg)' }} onClick={() => { go('/', true); supabase.auth.signOut() }}>Sign out</button>
         <p className="muted small" style={{ textAlign: "center" }}>ChipIn for web</p>

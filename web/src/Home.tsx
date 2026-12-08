@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser } from './supabase'
-import { Mascot, SettleSheet, Sheet, balancesHidden, catEmoji, go, useCountUp, useLoad } from './ui'
+import { IosInstallSheet, Mascot, SettleSheet, Sheet, balancesHidden, catEmoji, go, useCountUp, useInstall, useLoad } from './ui'
 
 function greeting(h = new Date().getHours()) {
   return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : h >= 17 && h < 21 ? 'Good evening' : 'Good night'
@@ -16,6 +16,9 @@ export default function Home({ me }: { me: string }) {
   }, [me])
   const [settle, setSettle] = useState<{ other: AppUser; cents: Cents } | null>(null)
   const [picker, setPicker] = useState<'settle' | 'request' | null>(null)
+  const install = useInstall()
+  const [installOff, setInstallOff] = useState(() => localStorage.getItem('installDismissed') === '1')
+  const [howTo, setHowTo] = useState(false)
 
   const hide = balancesHidden()
   const nets = data?.nets ?? {}
@@ -86,6 +89,18 @@ export default function Home({ me }: { me: string }) {
           <div className="muted small">{iOwe ? 'to friends' : 'nothing owed'}</div>
         </div>
       </div>
+
+      {install.show && !installOff && (
+        <ul className="list" style={{ marginTop: 12 }}>
+          <li className="row" style={{ cursor: 'default' }}>
+            <span className="emoji">📲</span>
+            <span className="main"><span className="title">Put ChipIn on your home screen</span><span className="sub">Opens full screen, like an app</span></span>
+            <button className="btn small" onClick={() => (install.ios ? setHowTo(true) : install.prompt())}>{install.ios ? 'How' : 'Install'}</button>
+            <button className="link-btn muted" aria-label="Hide this" onClick={() => { localStorage.setItem('installDismissed', '1'); setInstallOff(true) }}>✕</button>
+          </li>
+        </ul>
+      )}
+      {howTo && <IosInstallSheet onClose={() => setHowTo(false)} />}
 
       {data && (data.recent.length ? <>
         <div className="top">

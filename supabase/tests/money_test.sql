@@ -274,5 +274,88 @@ select test.eq('delete group: its payments gone', (select count(*) from public.s
 set role authenticated;
 select test.eq('delete group: X and Y still square', test.bal(:X), 0);
 
+
+-- 17. notifications (025): written by the database, never to the person who acted
+reset role;
+insert into auth.users (id, email) values
+  ('99999999-0000-0000-0000-000000000003', 'p@test.dev'),
+  ('99999999-0000-0000-0000-000000000004', 'q@test.dev');
+insert into public.groups (id, name, created_by) values
+  ('99999999-0000-0000-0000-0000000000a3', 'Flat', '99999999-0000-0000-0000-000000000003');
+insert into public.group_members (group_id, user_id) values
+  ('99999999-0000-0000-0000-0000000000a3', '99999999-0000-0000-0000-000000000003'),
+  ('99999999-0000-0000-0000-0000000000a3', '99999999-0000-0000-0000-000000000004');
+set role authenticated;
+\set P '''99999999-0000-0000-0000-000000000003'''
+\set Q '''99999999-0000-0000-0000-000000000004'''
+\set G3 '''99999999-0000-0000-0000-0000000000a3'''
+select test.login(:P);
+select (public.create_expense('Groceries', 60, :P, jsonb_build_array(
+  jsonb_build_object('user_id', :P, 'amount', 30), jsonb_build_object('user_id', :Q, 'amount', 30)), :G3)).id as flat_exp \gset
+select test.eq('notice: the person who added it gets none', (select count(*) from public.notifications where reference_id = :'flat_exp'), 0);
+select test.login(:Q);
+select test.eq('notice: Q told once about the new expense',
+  (select count(*) from public.notifications where type = 'expense_added' and reference_id = :'flat_exp'), 1);
+select test.eq('notice: says who and Q''s share',
+  (select count(*) from public.notifications where body = 'p added “Groceries” · your share $30.00' and actor_id = :P), 1);
+select test.login(:P);
+select (public.update_expense(:'flat_exp', 'Groceries', 80, :P, jsonb_build_array(
+  jsonb_build_object('user_id', :P, 'amount', 40), jsonb_build_object('user_id', :Q, 'amount', 40)))).id is not null as edited;
+select test.eq('notice: the editor gets none', (select count(*) from public.notifications where reference_id = :'flat_exp'), 0);
+select test.login(:Q);
+select test.eq('notice: an edit is "edited", once',
+  (select count(*) from public.notifications where type = 'expense_edited' and reference_id = :'flat_exp'), 1);
+insert into public.comments (expense_id, user_id, body) values (:'flat_exp', :Q, 'thanks!');
+select test.login(:P);
+select test.eq('notice: payer hears about a comment',
+  (select count(*) from public.notifications where type = 'comment' and reference_id = :'flat_exp'), 1);
+select public.settle_up(:Q, :P, 40) is not null as settled;
+select test.login(:Q);
+select test.eq('notice: payment reaches the other person', (select count(*) from public.notifications where type = 'payment'), 1);
+select test.raises('notice: nobody can insert one',
+  format('insert into public.notifications (user_id, type) values (%L, %L)', :P, 'fake'));
+update public.notifications set is_read = true;
+select test.eq('notice: mark my own as read', (select count(*) from public.notifications where not is_read), 0);
+select test.login(:P);
+select (public.create_expense('Milk', 4, :P, jsonb_build_array(
+  jsonb_build_object('user_id', :P, 'amount', 2), jsonb_build_object('user_id', :Q, 'amount', 2)), :G3)).id as milk \gset
+delete from public.expenses where id = :'milk';
+select public.delete_group(:G3) as deleted;
+select test.login(:Q);
+select test.eq('notice: a deleted expense is announced', (select count(*) from public.notifications where type = 'expense_deleted'), 1);
+select test.eq('notice: deleting a group is one notice', (select count(*) from public.notifications where type = 'group_deleted'), 1);
+select test.eq('notice: nothing per expense or payment when a group goes',
+  (select count(*) from public.notifications where type in ('expense_deleted', 'payment_deleted')), 1);
+
+
+-- 18. repeating expenses (026); direct writes can't move money
+select test.login(:A);
+select (public.create_expense('Phone plan', 30, :A, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 15), jsonb_build_object('user_id', :B, 'amount', 15)), :G,
+  p_is_recurring => true, p_recurrence_interval => 'monthly', p_spent_on => (current_date - interval '2 months')::date)).id as phone \gset
+reset role;
+select test.eq('repeat: two months back makes 2 copies', public.run_recurring(), 2);
+select test.eq('repeat: running again makes none', public.run_recurring(), 0);
+select test.eq('repeat: only the newest copy repeats', (select count(*) from public.expenses where title = 'Phone plan' and is_recurring), 1);
+select test.eq('repeat: the original no longer repeats', (select count(*) from public.expenses where id = :'phone' and not is_recurring), 1);
+select test.eq('repeat: every copy has both shares',
+  (select count(*) from public.expense_splits s join public.expenses e on e.id = s.expense_id where e.title = 'Phone plan' and s.owed_amount = 15), 6);
+set role authenticated;
+select test.login(:B);
+update public.expenses set cad_amount = 1, total_amount = 1, title = 'Phone (B)' where id = :'phone';
+select test.eq('direct edit: the amount stays', (select cad_amount from public.expenses where id = :'phone'), 30);
+select test.eq('direct edit: the wording changes (iOS edit screen)', (select count(*) from public.expenses where id = :'phone' and title = 'Phone (B)'), 1);
+update public.expense_splits set owed_amount = 0 where expense_id = :'phone' and user_id = :B;
+select test.eq('direct edit: cannot zero your own share', (select owed_amount from public.expense_splits where expense_id = :'phone' and user_id = :B), 15);
+delete from public.expense_splits where expense_id = :'phone' and user_id = :B;
+select test.eq('direct delete: shares stay', (select count(*) from public.expense_splits where expense_id = :'phone'), 2);
+select test.login(:C);
+select test.raises('repeat: outsider cannot change it', format('select public.set_expense_repeat(%L, %L)', :'phone', 'weekly'));
+select test.login(:A);
+select id as newest_phone from public.expenses where title = 'Phone plan' and is_recurring \gset
+select test.raises('repeat: only weekly, monthly or yearly', format('select public.set_expense_repeat(%L, %L)', :'newest_phone', 'hourly'));
+select public.set_expense_repeat(:'newest_phone', '') as stopped;
+select test.eq('repeat: stop clears it', (select count(*) from public.expenses where title = 'Phone plan' and is_recurring), 0);
+
 reset role;
 \echo 'money tests: all passed'

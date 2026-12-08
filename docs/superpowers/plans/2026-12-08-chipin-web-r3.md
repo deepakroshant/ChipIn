@@ -221,7 +221,7 @@ SQL: `settle_up` (signature unchanged), `delete_settlement(p_id uuid) returns vo
   - Return the number of copies.
 - [ ] **pg_cron**: when available, schedule job `chipin-recurring` at `10 8 * * *` (just after midnight in Vancouver).
 - [ ] **`set_expense_repeat(p_id, p_interval)`**: '' or null turns repeating off. Allowed callers: the payer, the creator, or a member of the expense's group.
-- [ ] **Expenses RLS**: drop the direct-update policy. Today any member can rewrite `cad_amount`, which changes everyone's balance; edits go through RPCs instead. iOS never updates expenses directly (checked).
+- [x] **Expenses RLS**: today any member can rewrite `cad_amount`, which changes everyone's balance. iOS *does* update expenses directly (`ExpenseService.updateExpense`), so the update policy stays and a `keep_expense_money` BEFORE UPDATE trigger resets amounts, payer, group and repeat on direct client writes (only wording sticks; RPCs run as the owner and pass). Direct update/delete of `expense_splits` and `expense_items` is dropped instead (nothing uses it).
 - [ ] **Tests (§18)**:
   - a monthly expense dated 2 months back yields 2 copies, with the flag only on the newest
   - running again yields 0

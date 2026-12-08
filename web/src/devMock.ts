@@ -2,6 +2,8 @@
 // without a login or the live database. Never bundled in production (gated by import.meta.env.DEV).
 // ponytail: answers only the queries this app makes; add a case when a new query shows up as "unmocked".
 
+import type { Expense } from './supabase'
+
 const ME = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const ROOMIE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const MIHIR = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
@@ -15,7 +17,7 @@ const groups: Record<string, unknown>[] = [{ id: G, name: 'Roommates', emoji: '�
 const [X1, X2, X3, X4, X5] = [1, 2, 3, 4, 5].map(n => `00000000-0000-4000-8000-00000000000${n}`)
 const day = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA')
 const ts = (n: number) => new Date(Date.now() - n * 864e5).toISOString()
-const expenses = [
+const expenses: Expense[] = [
   { id: X1, group_id: G, paid_by: ME, title: 'Uber to work', total_amount: 23.45, currency: 'CAD', cad_amount: 23.45, category: 'Travel', spent_on: day(0), created_at: ts(0.02) },
   { id: X2, group_id: G, paid_by: ROOMIE, title: 'Groceries', total_amount: 60, currency: 'CAD', cad_amount: 60, category: 'Food', spent_on: day(2), created_at: ts(2) },
   { id: X3, group_id: G, paid_by: ME, title: 'Internet', total_amount: 90, currency: 'CAD', cad_amount: 90, category: 'Utilities', spent_on: day(9), created_at: ts(9) },
@@ -30,6 +32,11 @@ const splits: { expense_id: string; user_id: string; owed_amount: number; split_
 const templates: Record<string, unknown>[] = [{ id: 't1', name: 'Uber to work', title: 'Uber to work', category: 'Travel', split_type: 'equal' }]
 const comments = [{ id: 'c1', expense_id: X2, user_id: ROOMIE, body: 'Got the good bread this time 🍞', created_at: ts(1.5) }]
 const reactions = [{ id: 'r1', expense_id: X2, user_id: ROOMIE, emoji: '🔥' }]
+const notices = [
+  { id: 'n2', type: 'comment', reference_id: X2, actor_id: ROOMIE, body: 'Anshul commented on “Groceries”: Got the good bread this time 🍞', is_read: false, created_at: ts(1.5) },
+  { id: 'n1', type: 'expense_added', reference_id: X2, actor_id: ROOMIE, body: 'Anshul added “Groceries” · your share $20.00', is_read: false, created_at: ts(2) },
+  { id: 'n3', type: 'payment', reference_id: null, actor_id: ROOMIE, body: 'Anshul recorded paying you $50.00', is_read: true, created_at: ts(5) },
+]
 const settlements = [{ id: 's1', from_user_id: ROOMIE, to_user_id: ME, amount: 50, group_id: G, method: 'interac', settled_at: ts(5) }]
 
 export function installDevMock(supabaseUrl: string) {
@@ -65,15 +72,17 @@ export function installDevMock(supabaseUrl: string) {
       for (const x of body.p_splits as { user_id: string; amount: string }[])
         splits.push({ expense_id: id, user_id: x.user_id, owed_amount: +x.amount, split_type: body.p_split_type })
       const row = { id, group_id: old?.group_id ?? body.p_group_id, paid_by: body.p_paid_by, title: body.p_title, total_amount: +body.p_amount,
-        currency: 'CAD', cad_amount: +body.p_amount, category: body.p_category ?? 'Other', spent_on: body.p_spent_on, created_at: old?.created_at ?? new Date().toISOString() }
+        currency: 'CAD', cad_amount: +body.p_amount, category: body.p_category ?? 'Other', spent_on: body.p_spent_on, created_at: old?.created_at ?? new Date().toISOString(),
+        is_recurring: old ? old.is_recurring : !!body.p_is_recurring, recurrence_interval: old ? old.recurrence_interval : body.p_recurrence_interval ?? null }
       if (old) Object.assign(old, row); else expenses.unshift(row)
       return json(row)
     }
     if (path === 'rpc/delete_settlement') { settlements.splice(settlements.findIndex(x => x.id === body.p_id), 1); return json(null) }
+    if (path === 'rpc/set_expense_repeat') { Object.assign(expenses.find(e => e.id === body.p_id) ?? {}, { is_recurring: !!body.p_interval, recurrence_interval: body.p_interval || null }); return json(null) }
     if (path === 'rpc/delete_group') { groups.splice(groups.findIndex(x => x.id === body.p_id), 1); return json(null) }
     if (path.startsWith('rpc/')) return json({})
     if (path === 'group_members' && select.startsWith('groups')) return json(groups.map(g => ({ groups: g })))
-    if (path === 'group_members' && select.startsWith('users')) return json(users.map(u => ({ users: u })))
+    if (path === 'group_members' && select.startsWith('users')) return json(users.map(u => ({ users: u })))  // members + friends
     if (path === 'group_members' && init?.method === 'DELETE') return json([])
     if (path === 'expense_templates') {
       if (init?.method === 'POST') { templates.push({ id: crypto.randomUUID(), ...body }); return json([]) }
@@ -114,6 +123,11 @@ export function installDevMock(supabaseUrl: string) {
       return json(splits.filter(x => (!u || x.user_id === u) && (!ex || x.expense_id === ex)).map(x => ({ split_type: 'equal', ...x })))
     }
     if (path === 'settlements') return json(settlements)
+    if (path === 'notifications') {
+      if (init?.method === 'HEAD') return Promise.resolve(new Response(null, { headers: { 'content-range': `*/${notices.filter(n => !n.is_read).length}` } }))
+      if (init?.method === 'PATCH') { for (const n of notices) n.is_read = true; return json([]) }
+      return json(notices)
+    }
     if (path === 'comments' || path === 'reactions') {
       const rows: { id: string; expense_id: string }[] = path === 'comments' ? comments : reactions
       const id = url.searchParams.get('id')?.slice(3)

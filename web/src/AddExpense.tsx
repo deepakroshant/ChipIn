@@ -1,14 +1,16 @@
 import { useRef, useState } from 'react'
 import { equalSplit, formatCAD, fromCents, itemSplit, parseAddParams, toCents, weightedSplit, type Cents } from './money'
-import { api, displayName, toCentsN, type AppUser, type SplitType } from './supabase'
+import { api, displayName, toCentsN, type AppUser, type Repeat, type SplitType } from './supabase'
 import { NewGroup } from './Tabs'
 import { CATEGORIES, back, catEmoji, go, useLoad } from './ui'
 
 type Initial = {
   amount: string; title: string; groupId: string; spentOn: string; paidBy: string; category: string
-  mode: SplitType; picked: string[] | null; exact: Record<string, string>
+  mode: SplitType; picked: string[] | null; exact: Record<string, string>; repeat: Repeat
 }
+const REPEATS: [Repeat, string][] = [['', 'Never'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']]
 const today = () => new Date().toLocaleDateString('en-CA')
+const NONE = 'none' // "No group": split with friends directly
 type Item = { name: string; cents: Cents; who: string[] | null } // who null = everyone in the split
 
 /** Phone photo → small JPEG (base64) so the upload stays fast and under the function's limits. */
@@ -41,17 +43,18 @@ export default function AddExpense({ me, search, editId }: { me: string; search:
     const { e, splits } = src.data
     const equal = splits.every(s => s.type === 'equal')
     initial = {
-      amount: fromCents(toCentsN(e.cad_amount)), title: e.title, groupId: e.group_id ?? '',
+      amount: fromCents(toCentsN(e.cad_amount)), title: e.title, groupId: e.group_id ?? NONE,
       spentOn: editId ? e.spent_on : today(), paidBy: e.paid_by, category: e.category || 'Other',
       // ponytail: percent/shares aren't stored, only the amounts, so those edits open as exact amounts
       mode: equal ? 'equal' : 'exact', picked: splits.map(s => s.userId),
       exact: equal ? {} : Object.fromEntries(splits.map(s => [s.userId, fromCents(s.cents)])),
+      repeat: editId && e.is_recurring ? (e.recurrence_interval ?? '') as Repeat : '',
     }
   } else {
     const p = parseAddParams(search)
     initial = {
       amount: p.cents ? fromCents(p.cents) : '', title: p.title ?? '', groupId: p.groupId ?? '', spentOn: today(),
-      paidBy: me, category: 'Other', mode: 'equal', picked: null, exact: {},
+      paidBy: me, category: 'Other', mode: 'equal', picked: null, exact: {}, repeat: '',
     }
   }
   return <ExpenseForm key={srcId ?? 'new'} me={me} initial={initial} editId={editId}
@@ -79,6 +82,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
   const [mode, setMode] = useState<SplitType>(initial.mode)
   const [picked, setPicked] = useState<string[] | null>(initial.picked) // null = everyone in the group
   const [exact, setExact] = useState(initial.exact)
+  const [repeat, setRepeat] = useState<Repeat>(initial.repeat)
   const [pct, setPct] = useState<Record<string, string>>({})
   const [shr, setShr] = useState<Record<string, string>>({})
   const [items, setItems] = useState<Item[] | null>(null)
@@ -98,7 +102,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
   const [saved, setSaved] = useState(false)
   // Default to the only group, so the roommate case is zero taps.
   const gid = groupId || (groups.data?.length === 1 ? groups.data[0].id : '')
-  const members = useLoad(() => (gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
+  const members = useLoad(() => (gid === NONE ? api.friends(me) : gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
 
   const total = toCents(amount) ?? 0
   const whoFor = (it: Item) => (it.who ?? included).filter(id => included.includes(id))
@@ -122,6 +126,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
     !title.trim() ? 'Add a title.' :
     !gid ? 'Choose a group.' :
     !included.length ? 'Pick at least one person.' :
+    gid === NONE && !included.some(id => id !== me) ? 'Pick who you split with.' :
     mode === 'byItem' && items?.some(it => !whoFor(it).length) ? 'Every item needs someone.' :
     (mode === 'exact' || mode === 'byItem') && assigned !== total ? `Shares add up to ${formatCAD(assigned)}, not ${formatCAD(total)}.` :
     mode === 'percent' && Math.abs(pctSum - 100) > 0.01 ? `Percents add up to ${+pctSum.toFixed(2)}%, not 100%.` :
@@ -131,12 +136,20 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
     if (problem) return setError(problem)
     setBusy(true); setError('')
     const input = {
-      title: title.trim(), cents: total, paidBy, groupId: gid, spentOn, category, splitType: mode, shares,
+      title: title.trim(), cents: total, paidBy, groupId: gid === NONE ? null : gid, spentOn, category, splitType: mode, shares, repeat,
       items: mode === 'byItem' ? (items ?? []).flatMap(it => equalSplit(it.cents, whoFor(it)).map(s => ({ name: it.name, cents: s.cents, userId: s.userId }))) : [],
     }
     try {
-      if (editId) { await api.updateExpense(editId, input); back(`/e/${editId}`) }
-      else { await api.createExpense(input); go(`/g/${gid}`, true) }
+      if (editId) {
+        await api.updateExpense(editId, input)
+        if (repeat !== initial.repeat) await api.setRepeat(editId, repeat)
+        back(`/e/${editId}`)
+      }
+      else {
+        await api.createExpense(input)
+        const others = included.filter(id => id !== me)
+        go(gid !== NONE ? `/g/${gid}` : others.length === 1 ? `/p/${others[0]}` : '/', true)
+      }
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
 
@@ -166,7 +179,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
 
   return (
     <main className="app">
-      <Header title={editId ? 'Edit expense' : duplicate ? 'Copy expense' : 'Add expense'} onCancel={() => back(editId ? `/e/${editId}` : gid ? `/g/${gid}` : '/')} />
+      <Header title={editId ? 'Edit expense' : duplicate ? 'Copy expense' : 'Add expense'} onCancel={() => back(editId ? `/e/${editId}` : gid && gid !== NONE ? `/g/${gid}` : '/')} />
       {fromShortcut && <p className="muted small">From your Shortcut. Check it and tap Save.</p>}
 
       {!editId && !!templates.data?.length && (
@@ -208,6 +221,8 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
             <button key={g.id} type="button" role="radio" aria-checked={gid === g.id} className="pick group" disabled={!!editId}
               onClick={() => { setGroupId(g.id); setPicked(null) }}>{g.emoji} {g.name}</button>
           ))}
+          {(!editId || gid === NONE) && <button type="button" role="radio" aria-checked={gid === NONE} className="pick group" disabled={!!editId}
+            onClick={() => { setGroupId(NONE); setPicked([me]) }}>👤 No group</button>}
           {!editId && <button type="button" className="pick add" onClick={() => setNewGroup(true)}>＋ New group</button>}
         </div>
       </div>
@@ -226,6 +241,12 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
           </button>
           <input ref={dateInput} type="date" className="hidden-date" tabIndex={-1} aria-hidden max={days[0].iso} value={spentOn}
             onChange={e => e.target.value && setSpentOn(e.target.value)} />
+        </div>
+      </div>
+
+      <div className="field"><span>Repeats</span>
+        <div className="pills" role="radiogroup" aria-label="Repeats">
+          {REPEATS.map(([r, label]) => <button key={r} type="button" role="radio" aria-checked={repeat === r} onClick={() => setRepeat(r)}>{label}</button>)}
         </div>
       </div>
 
@@ -282,8 +303,10 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
             </label>
           )
         })}
-        {people.length === 1 && <p className="muted small">Only you are in this group so far.{' '}
-          <button type="button" className="link-btn" onClick={() => go(`/g/${gid}`)}>Invite people →</button></p>}
+        {people.length === 1 && (gid === NONE
+          ? <p className="muted small">You haven't split with anyone yet. Make a group and invite them first.</p>
+          : <p className="muted small">Only you are in this group so far.{' '}
+            <button type="button" className="link-btn" onClick={() => go(`/g/${gid}`)}>Invite people →</button></p>)}
         {mode === 'exact' && <p className={`small num ${assigned === total ? 'muted' : 'neg'}`}>{formatCAD(assigned)} of {formatCAD(total)} assigned</p>}
         {mode === 'percent' && <p className={`small num ${Math.abs(pctSum - 100) <= 0.01 ? 'muted' : 'neg'}`}>{+pctSum.toFixed(2)}% of 100%</p>}
       </>}

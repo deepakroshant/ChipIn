@@ -8,18 +8,21 @@ export type Group = { id: string; name: string; emoji: string; colour: string; c
 export type Expense = {
   id: string; group_id: string | null; paid_by: string; title: string
   total_amount: number; currency: string; cad_amount: number; category: string; spent_on: string; created_at: string
-  created_by?: string | null
+  created_by?: string | null; is_recurring?: boolean; recurrence_interval?: string | null
 }
 export type Comment = { id: string; expense_id: string; user_id: string; body: string; created_at: string }
 export type Template = { id: string; name: string; title: string; category: string; split_type: string }
 export type Reaction = { id: string; expense_id: string; user_id: string; emoji: string }
 export type SplitType = 'equal' | 'exact' | 'percent' | 'shares' | 'byItem'
+export type Repeat = '' | 'weekly' | 'monthly' | 'yearly'
 export type ExpenseInput = {
-  title: string; cents: Cents; paidBy: string; groupId: string; spentOn: string; category: string
+  title: string; cents: Cents; paidBy: string; groupId: string | null; spentOn: string; category: string
   splitType: SplitType; shares: { userId: string; cents: Cents }[]
   items?: { name: string; cents: Cents; userId: string }[]
+  repeat?: Repeat
 }
 export type Scan = { items: { name: string; price: number }[]; subtotal: number; tax: number; tip: number; total: number; merchant: string }
+export type Notice = { id: string; type: string; reference_id: string | null; actor_id: string | null; body: string | null; is_read: boolean; created_at: string }
 export type Settlement = { id: string; from_user_id: string; to_user_id: string; amount: number; group_id: string | null; method: string; settled_at: string }
 type Net = { user_id: string; net: number }
 
@@ -80,6 +83,13 @@ export const api = {
       .order('spent_on', { ascending: false }).limit(50)),
   members: async (groupId: string) =>
     (await q<{ users: AppUser }[]>(supabase.from('group_members').select(`users(${USER_COLS})`).eq('group_id', groupId))).map(r => r.users),
+  /** Me + everyone I share a group or a balance with: who an expense outside groups can include. */
+  friends: async (me: string) => {
+    const [rows, nets] = await Promise.all([q<{ users: AppUser }[]>(supabase.from('group_members').select(`users(${USER_COLS})`)), api.balances()])
+    const byId = new Map(rows.map(r => [r.users.id, r.users]))
+    for (const u of await api.users([me, ...Object.keys(nets)].filter(id => !byId.has(id)))) byId.set(u.id, u)
+    return [...byId.values()].sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : displayName(a).localeCompare(displayName(b))))
+  },
   users: (ids: string[]) =>
     ids.length ? q<AppUser[]>(supabase.from('users').select(USER_COLS).in('id', ids)) : Promise.resolve([]),
   searchUsers: (query: string) => q<AppUser[]>(supabase.rpc('search_users', { query })),
@@ -109,7 +119,10 @@ export const api = {
     p_split_type: e.splitType, p_spent_on: e.spentOn, p_category: e.category,
     p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })),
     p_items: (e.items ?? []).map(i => ({ name: i.name, price: fromCents(i.cents), tax_portion: 0, assigned_to: i.userId })),
+    p_is_recurring: !!e.repeat, p_recurrence_interval: e.repeat || null,
   })),
+  /** Turn repeating on ('weekly' | 'monthly' | 'yearly') or off ('') (026). */
+  setRepeat: (id: string, every: Repeat) => q<void>(supabase.rpc('set_expense_repeat', { p_id: id, p_interval: every })),
   /** Receipt photo (JPEG base64) → items via the parse-receipt Edge Function (Gemini). */
   scanReceipt: async (imageBase64: string) => {
     const { data, error } = await supabase.functions.invoke('parse-receipt', { body: { imageBase64 } })
@@ -148,6 +161,15 @@ export const api = {
   unreact: (id: string) => q(supabase.from('reactions').delete().eq('id', id)),
   settle: (from: string, to: string, cents: Cents, groupId?: string) =>
     q(supabase.rpc('settle_up', { p_from: from, p_to: to, p_amount: fromCents(cents), p_group_id: groupId ?? null })),
+  /** What happened to me, newest first (025: written by database triggers; own rows only). */
+  notices: (limit = 20) => q<Notice[]>(supabase.from('notifications').select('id,type,reference_id,actor_id,body,is_read,created_at')
+    .order('created_at', { ascending: false }).limit(limit)),
+  unread: async () => {
+    const { count, error } = await supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('is_read', false)
+    if (error) throw new Error(error.message)
+    return count ?? 0
+  },
+  markRead: () => q<void>(supabase.from('notifications').update({ is_read: true }).eq('is_read', false)),
   /** Payer or receiver removes a payment (024); balances go back to before it. */
   deleteSettlement: (id: string) => q<void>(supabase.rpc('delete_settlement', { p_id: id })),
   /** Any member, once everyone in the group is square (024). Takes its expenses and payments with it. */

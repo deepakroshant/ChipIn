@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatCAD } from './money'
+import { formatCAD, nextDue } from './money'
 import { api, displayName, toCentsN, type AppUser } from './supabase'
 import { Sheet, ago, back, catEmoji, go, useLoad } from './ui'
 
@@ -67,6 +67,12 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
           {name(e.paid_by)} paid{data.group ? ` · ${data.group.emoji} ${data.group.name}` : ''}
           {e.currency !== 'CAD' && ` · ${e.total_amount} ${e.currency}`}
         </div>
+        {e.is_recurring && e.recurrence_interval && (
+          <div className="small" style={{ marginTop: 8, color: 'var(--gold)' }}>
+            🔁 Repeats {e.recurrence_interval} · next {new Date(nextDue(e.spent_on, e.recurrence_interval) + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}{' '}
+            <button className="link-btn" onClick={() => run(() => api.setRepeat(id, '')).then(reload)}>Stop</button>
+          </div>
+        )}
       </section>
 
       <div className="reactions" role="group" aria-label="Reactions">
