@@ -113,7 +113,7 @@ export function Oops({ error, retry }: { error: string; retry: () => void }) {
   )
 }
 
-/** A pill at the top while there's no connection. Screens keep showing what was saved (service worker). */
+/** A pill just above the tab bar while there's no connection. Screens keep showing what was saved (service worker). */
 export function OfflineBar() {
   const [online, setOnline] = useState(navigator.onLine)
   useEffect(() => {

@@ -7,8 +7,10 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: 'script-defer', // don't hold up the first paint (Lighthouse: ~300 ms)
       workbox: {
         importScripts: ['push-sw.js'],  // lock-screen alerts (027, 031) and shared receipts
+        skipWaiting: true, clientsClaim: true, // a new version takes over at once (the plugin only sets these when injectRegister is 'auto')
         runtimeCaching: [
           // Offline copy of what you last saw: fresh from the network when it answers within 4 s, else the saved copy.
           // ponytail: URL-keyed, so App.tsx drops it whenever a different person signs in on this phone.

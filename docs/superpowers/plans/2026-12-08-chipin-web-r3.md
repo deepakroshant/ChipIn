@@ -339,54 +339,54 @@ Picked from those two sites because they fit a bill-splitter used mostly on iPho
 
 ### Task 20: Alerts arrive without anyone's app open (031)
 
-- [ ] **031**: install `pg_net` where available. `poke_push()` AFTER INSERT ON notifications, per statement, at most once per transaction (`chipin.poked`): `net.http_post` to `<project_url>/functions/v1/push` with header `x-push-key`, both read from Vault (`project_url`, `push_hook_key`). Any failure is swallowed so a money write never fails because of alerts. A no-op where `net` or `vault` is missing (local runner).
-- [ ] **031**: `users.push_mute text[] not null default '{}'`, values among `expenses`, `payments`, `comments`, `groups`. Own row only (existing `users_modify` policy).
-- [ ] **push function**: only the `x-push-key` header (secret `PUSH_HOOK_KEY`) may call it. Skip a notice when its kind is in the recipient's `push_mute`. Payload carries `badge` = the recipient's unread count; the service worker sets the home-screen badge from it.
-- [ ] **Client**: drop `flush`/`told` (the database pokes now).
-- [ ] **Live**: apply 031, put both Vault secrets and `PUSH_HOOK_KEY` in place without printing them, deploy push, then check one direct `net.http_post` returns 200 `{"sent":0}` and a call without the key returns 401.
-- [ ] **Test §24**: 031 runs on the local runner; a user can set their own `push_mute` and not someone else's.
+- [x] **031**: install `pg_net` where available. `poke_push()` AFTER INSERT ON notifications, per statement, at most once per transaction (`chipin.poked`): `net.http_post` to `<project_url>/functions/v1/push` with header `x-push-key`, both read from Vault (`project_url`, `push_hook_key`). Any failure is swallowed so a money write never fails because of alerts. A no-op where `net` or `vault` is missing (local runner).
+- [x] **031**: `users.push_mute text[] not null default '{}'`, values among `expenses`, `payments`, `comments`, `groups`. Own row only (existing `users_modify` policy).
+- [x] **push function**: only the `x-push-key` header (secret `PUSH_HOOK_KEY`) may call it. Skip a notice when its kind is in the recipient's `push_mute`. Payload carries `count` = the recipient's unread count; the service worker sets the home-screen badge from it.
+- [x] **Client**: drop `flush`/`told` (the database pokes now).
+- [x] **Live**: apply 031, put both Vault secrets and `PUSH_HOOK_KEY` in place without printing them, deploy push, then check one direct `net.http_post` returns 200 `{"sent":0}` and a call without the key returns 401.
+- [x] **Test §24**: 031 runs on the local runner; a user can set their own `push_mute` and not someone else's.
 
 ### Task 21: Install, shortcuts, Android steps
 
-- [ ] Manifest: `id`, `scope`, `lang`, `orientation: portrait`, `categories: [finance]`, `launch_handler.client_mode: [navigate-existing, auto]`, `shortcuts` (Add expense `/add`, Activity, Groups).
-- [ ] `useInstall` → `{ show, how: 'ios' | 'android' | null, prompt }`. `InstallSheet({ how })` replaces `IosInstallSheet`. Android without the browser prompt: "Tap ⋮ at the top right of Chrome, then Add to home screen (or Install app), then Install."
-- [ ] Blocked alerts help per platform (iPhone Settings → Notifications → ChipIn; Android Chrome ⋮ → Settings → Site settings → Notifications, or long-press the app icon → App info → Notifications).
-- [ ] `navigator.storage.persist()` once signed in. `<link rel="preconnect">` to the Supabase URL in `index.html`.
+- [x] Manifest: `id`, `scope`, `lang`, `orientation: portrait`, `categories: [finance]`, `launch_handler.client_mode: [navigate-existing, auto]`, `shortcuts` (Add expense `/add`, Activity, Groups).
+- [x] `useInstall` → `{ show, how: 'ios' | 'android' | null, prompt }`. `InstallSheet({ how })` replaces `IosInstallSheet`. Android without the browser prompt: "Tap ⋮ at the top right of Chrome, then Add to home screen (or Install app), then Install."
+- [x] Blocked alerts help per platform (iPhone Settings → Notifications → ChipIn; Android Chrome ⋮ → Settings → Site settings → Notifications, or long-press the app icon → App info → Notifications).
+- [x] `navigator.storage.persist()` once signed in. `<link rel="preconnect">` to the Supabase URL in `index.html`.
 
 ### Task 22: Pop-ups, badge, haptics
 
-- [ ] `toast(text, { url?, icon? })` + `<Toasts/>` in App: top of screen, slides in, 4 s, tap opens `url` or dismisses.
-- [ ] A realtime notice shows a toast with its body (icon by type, tap opens it), unless alerts are on for this device (the phone shows those itself).
-- [ ] Toasts after: expense saved/changed/deleted, payment recorded/deleted, invite link copied, guest added, member removed. Group "Remove" uses a confirm sheet instead of `confirm()`/`alert()`.
-- [ ] `buzz()` = `navigator.vibrate(12)` where it exists (Android); on toasts and saves.
-- [ ] One `noticeUrl(n)` shared by Activity, toasts and the push function's copy (`urlFor`).
+- [x] `toast(text, { url?, icon? })` + `<Toasts/>` in App: top of screen, slides in, 4 s, tap opens `url` or dismisses.
+- [x] A realtime notice shows a toast with its body (icon by type, tap opens it), unless alerts are on for this device (the phone shows those itself).
+- [x] Toasts after: expense saved/changed/deleted, payment recorded/deleted, invite link copied, guest added, member removed. Group "Remove" uses a confirm sheet instead of `confirm()`/`alert()`.
+- [x] `buzz()` = `navigator.vibrate(12)` where it exists (Android); on toasts and saves.
+- [x] One `noticeUrl(n)` shared by Activity, toasts and the push function's copy (`urlFor`).
 
 ### Task 23: Loading, errors, offline
 
-- [ ] `<Skeleton rows/>` (shimmer) replaces every "Loading…".
-- [ ] `<Oops error retry/>`: "Couldn't load this" + a Try again button; offline errors read "No connection. Check your internet and try again."
-- [ ] Offline banner while `navigator.onLine` is false: "Offline · showing what was saved".
+- [x] `<Skeleton rows/>` (shimmer) replaces every "Loading…".
+- [x] `<Oops error retry/>`: "Couldn't load this" + a Try again button; offline errors read "No connection. Check your internet and try again."
+- [x] Offline banner while `navigator.onLine` is false: "Offline · showing what was saved".
 
 ### Task 24: Offline copy of recent data
 
-- [ ] Workbox `runtimeCaching`: GET `/rest/v1/*` NetworkFirst (`api`, 4 s timeout, 300 entries, 7 days); public storage (avatars) CacheFirst (`img`, 60 entries).
-- [ ] `get_balances` and `group_balances` (both STABLE) called with `{ get: true }` so they cache too.
-- [ ] Clear the `api` cache whenever the signed-in user changes or signs out.
+- [x] Workbox `runtimeCaching`: GET `/rest/v1/*` NetworkFirst (`api`, 4 s timeout, 300 entries, 7 days); public storage (avatars) CacheFirst (`img`, 60 entries).
+- [x] `get_balances` and `group_balances` (both STABLE) called with `{ get: true }` so they cache too.
+- [x] Clear the `api` cache whenever the signed-in user changes or signs out.
 
 ### Task 25: Profile: photo, default currency, which alerts
 
-- [ ] Photo: JPEG 512 px to `avatars/<me>/avatar.jpg` (public bucket, policies 015–017, same path as iOS), `users.avatar_url` = public URL + `?v=<time>`. Remove photo too. `delete-account` also deletes the file.
-- [ ] `<Avatar user size/>`: the photo, else initials on violet. Used in Profile, Home people rail, Person, Group balances and the Add expense people list.
-- [ ] Default currency (this device, `localStorage.currency`): preselected for new expenses, today's rate fetched on open.
-- [ ] Alert kinds (when alerts are on): Expenses, Payments, Comments, Groups → `users.push_mute`.
+- [x] Photo: JPEG 512 px to `avatars/<me>/avatar.jpg` (public bucket, policies 015–017, same path as iOS), `users.avatar_url` = public URL + `?v=<time>`. Remove photo too. `delete-account` also deletes the file.
+- [x] `<Avatar user size/>`: the photo, else initials on violet. Used in Profile, Home people rail, Person, Group balances and the Add expense people list.
+- [x] Default currency (this device, `localStorage.currency`): preselected for new expenses, today's rate fetched on open.
+- [x] Alert kinds (when alerts are on): Expenses, Payments, Comments, Groups → `users.push_mute`.
 
 ### Task 26: Share a receipt into ChipIn (Android), contacts
 
-- [ ] Manifest `share_target` POST multipart `receipt` (image/*) to `/share-receipt`. `push-sw.js` fetch handler stores the file in cache `share` and redirects 303 to `/add?shared=1`, which takes it and runs the scan.
-- [ ] Group "Add by name": a "From contacts" button where `navigator.contacts` exists (Android Chrome); each picked name becomes a guest.
+- [x] Manifest `share_target` POST multipart `receipt` (image/*) to `/share-receipt`. `push-sw.js` fetch handler stores the file in cache `share` and redirects 303 to `/add?shared=1`, which takes it and runs the scan.
+- [x] Group "Add by name": a "From contacts" button where `navigator.contacts` exists (Android Chrome); each picked name becomes a guest.
 
 ### Task 27: Ship phase 4
 
 - [ ] Fix what the Task 19 review found that holds up.
-- [ ] All checks pass; demo check at 390×844 and a `vite preview` build check for the service worker (offline reload, share target).
-- [ ] Commit and push after each task.
+- [x] All checks pass; demo check at 390×844 and a `vite preview` build check for the service worker (offline reload, share target).
+- [x] Commit and push after each task.
