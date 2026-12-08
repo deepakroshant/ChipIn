@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser } from './supabase'
-import { InstallSheet, Mascot, Oops, SettleSheet, Sheet, Skeleton, balancesHidden, catEmoji, go, useCountUp, useInstall, useLoad } from './ui'
+import { Avatar, InstallSheet, Mascot, Oops, SettleSheet, Sheet, Skeleton, balancesHidden, catEmoji, go, useCountUp, useInstall, useLoad } from './ui'
 
 function greeting(h = new Date().getHours()) {
   return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : h >= 17 && h < 21 ? 'Good evening' : 'Good night'
@@ -70,6 +70,7 @@ export default function Home({ me }: { me: string }) {
           {people.map(([id, c], i) => (
             <button key={id} className="rail-card" style={{ '--i': i } as React.CSSProperties}
               onClick={() => go(`/p/${id}`)}>
+              <Avatar user={data.people[id]} size={30} />
               <span className="rail-name">{displayName(data.people[id]).split(' ')[0]}</span>
               <span className={`rail-amt num ${c > 0 ? 'pos' : 'neg'}`}>{c > 0 ? '↑' : '↓'} {money(Math.abs(c))}</span>
               <span className="muted small">{c > 0 ? 'owes you' : 'you owe'}</span>

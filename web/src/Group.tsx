@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, simplifyDebts, toCents, type Transfer } from './money'
 import { api, displayName, toCentsN, type AppUser, type Group } from './supabase'
-import { Oops, SettleSheet, Sheet, Skeleton, back, go, toast, useCountUp, useLoad } from './ui'
+import { Avatar, Oops, SettleSheet, Sheet, Skeleton, back, go, toast, useCountUp, useLoad } from './ui'
 
 export default function GroupScreen({ me, groupId }: { me: string; groupId: string }) {
   const { data, error, reload } = useLoad(async () => {
@@ -198,7 +198,7 @@ function Balances({ me, groupId, members, nets, name, onSettle, onChanged }: {
         return (
           <div key={m.id} className="bar-row">
             <div className="who">
-              <span>{name(m.id)}{m.is_guest && <span className="tag">guest</span>}{c === 0 && m.id !== me && (
+              <span className="who-name"><Avatar user={m} size={22} />{name(m.id)}{m.is_guest && <span className="tag">guest</span>}{c === 0 && m.id !== me && (
                 <button className="link-btn muted" onClick={() => { setError(''); setRemoving(m) }}>Remove</button>)}</span>
               <span className={`num ${c > 0 ? 'pos' : c < 0 ? 'neg' : 'muted'}`}>{formatCAD(c)}</span>
             </div>

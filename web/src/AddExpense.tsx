@@ -1,15 +1,14 @@
-import { useRef, useState } from 'react'
-import { equalSplit, formatCAD, formatMoney, fromCents, itemSplit, parseAddParams, toCadCents, toCents, weightedSplit, type Cents } from './money'
+import { useEffect, useRef, useState } from 'react'
+import { CURRENCIES, equalSplit, formatCAD, formatMoney, fromCents, itemSplit, parseAddParams, toCadCents, toCents, weightedSplit, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Repeat, type SplitType } from './supabase'
 import { NewGroup } from './Tabs'
-import { CATEGORIES, Oops, Skeleton, back, catEmoji, go, toJpegBase64, toast, useLoad } from './ui'
+import { Avatar, CATEGORIES, Oops, Skeleton, back, catEmoji, go, toJpegBase64, toast, useLoad } from './ui'
 
 type Initial = {
   amount: string; title: string; groupId: string; spentOn: string; paidBy: string; category: string
   mode: SplitType; picked: string[] | null; exact: Record<string, string>; repeat: Repeat
   currency: string; rate: string // rate: CAD for 1 unit of currency
 }
-const CURRENCIES = ['CAD', 'USD', 'EUR', 'GBP', 'INR', 'MXN', 'JPY', 'AUD', 'CHF', 'CNY']
 const REPEATS: [Repeat, string][] = [['', 'Never'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']]
 const today = () => new Date().toLocaleDateString('en-CA')
 const NONE = 'none' // "No group": split with friends directly
@@ -46,9 +45,10 @@ export default function AddExpense({ me, search, editId }: { me: string; search:
     }
   } else {
     const p = parseAddParams(search)
+    const cur = localStorage.getItem('currency') || 'CAD' // Profile → Preferences
     initial = {
       amount: p.cents ? fromCents(p.cents) : '', title: p.title ?? '', groupId: p.groupId ?? '', spentOn: today(),
-      paidBy: me, category: 'Other', mode: 'equal', picked: null, exact: {}, repeat: '', currency: 'CAD', rate: '1',
+      paidBy: me, category: 'Other', mode: 'equal', picked: null, exact: {}, repeat: '', currency: cur, rate: cur === 'CAD' ? '1' : '',
     }
   }
   return <ExpenseForm key={srcId ?? 'new'} me={me} initial={initial} editId={editId}
@@ -182,6 +182,8 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
     try { const r = await api.rate(c); if (picking.current === c) setRate(String(r)) }
     catch (e) { if (picking.current === c) setError((e as Error).message) }
   }
+  // A default currency other than CAD: fetch today's rate once.
+  useEffect(() => { if (currency !== 'CAD' && !rate) pickCurrency(currency) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const toggleItem = (n: number, id: string) => setItems(list => list && list.map((it, i) => {
     if (i !== n) return it
     const who = whoFor(it)
@@ -312,6 +314,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
           return (
             <label key={p.id} className="check">
               <input type="checkbox" checked={on} onChange={() => toggle(p.id)} />
+              <Avatar user={p} size={28} />
               <span className="main">{displayName(p)}{p.id === me && <span className="muted"> (you)</span>}</span>
               {on && (mode === 'equal' || mode === 'byItem') && <span className="share num muted">{fmt(share)}</span>}
               {on && mode === 'exact' && <input className="input share num" inputMode="decimal" placeholder="0.00" aria-label={`${displayName(p)}'s share`}

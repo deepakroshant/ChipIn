@@ -168,6 +168,15 @@ export function useCountUp(target: Cents, ms = 700) {
   return value
 }
 
+/** Someone's photo, or their initials on violet (the people colour) when there's none or it won't load. */
+export function Avatar({ user, size = 40 }: { user?: AppUser; size?: number }) {
+  const [broken, setBroken] = useState(false)
+  if (user?.avatar_url && !broken)
+    return <img className="avatar" src={user.avatar_url} alt="" width={size} height={size} loading="lazy" onError={() => setBroken(true)} />
+  const initials = displayName(user).split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()
+  return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.38 }} aria-hidden>{initials}</span>
+}
+
 /** "+ = owed to you" amount with words, Splitwise-style. */
 export function Balance({ cents, zero = 'settled up' }: { cents: Cents; zero?: string }) {
   if (cents === 0) return <span className="muted small">{zero}</span>

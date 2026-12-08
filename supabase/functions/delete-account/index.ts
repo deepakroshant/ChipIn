@@ -17,6 +17,7 @@ Deno.serve(async req => {
     { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } })
   const { error } = await asCaller.rpc('prepare_account_deletion')
   if (error) return Response.json({ error: error.message }, { status: 400, headers: cors })
+  await admin.storage.from('avatars').remove([`${data.user.id}/avatar.jpg`]) // their photo goes too (public bucket)
   const { error: gone } = await admin.auth.admin.deleteUser(data.user.id, true)
   if (gone) return Response.json({ error: "Couldn't delete the login. Try again." }, { status: 500, headers: cors })
   return Response.json({ deleted: true }, { headers: cors })

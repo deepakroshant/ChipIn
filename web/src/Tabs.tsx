@@ -1,9 +1,9 @@
 // The tab screens beside Home: Activity, Groups, Insights, plus Profile. Ported from the iOS app's
 // ActivityFeedView, GroupsView, InsightsView and ProfileView (minus avatars, sounds, widgets, Face ID).
 import { useEffect, useState } from 'react'
-import { formatCAD, toCSV, type Cents } from './money'
+import { CURRENCIES, formatCAD, toCSV, type Cents } from './money'
 import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Settlement } from './supabase'
-import { InstallSheet, NOTICE_ICON, Oops, PasswordForm, PaymentRow, PaymentSheet, Sheet, Skeleton, ago, back, catEmoji, go, groupLabel, noticeUrl, toast, useInstall, useLoad } from './ui'
+import { Avatar, InstallSheet, NOTICE_ICON, Oops, PasswordForm, PaymentRow, PaymentSheet, Sheet, Skeleton, ago, back, catEmoji, go, groupLabel, noticeUrl, toJpegBase64, toast, useInstall, useLoad } from './ui'
 import { ScoreCard } from './More'
 import { disablePush, enablePush, pushOn, pushSupported } from './push'
 
@@ -302,6 +302,24 @@ export function Profile({ me }: { me: string }) {
   const install = useInstall()
   const [howTo, setHowTo] = useState(false)
   const [bye, setBye] = useState(false)
+  const [currency, setCurrency] = useState(() => localStorage.getItem('currency') || 'CAD')
+  const [mute, setMute] = useState<string[] | null>(null) // null: as saved
+  const [photoBusy, setPhotoBusy] = useState(false)
+
+  async function photo(file?: File) {
+    if (!file) return
+    setPhotoBusy(true); setMsg('')
+    try { await api.setPhoto(me, await toJpegBase64(file, 512)); toast('Photo updated', { icon: '📷' }); reload() }
+    catch (e) { setMsg((e as Error).message) }
+    setPhotoBusy(false)
+  }
+  async function dropPhoto() {
+    try { await api.removePhoto(me); reload() } catch (e) { setMsg((e as Error).message) }
+  }
+  function muteKinds(m: string[]) {
+    setMute(m)
+    api.updateMe(me, { push_mute: m }).catch((e: Error) => { setMute(null); setMsg(e.message) })
+  }
 
   async function save(field: 'name' | 'username' | 'interac_contact', raw: string) {
     const value = field === 'username' ? raw.toLowerCase().replace(/[^a-z0-9_]/g, '') : raw.trim()
@@ -325,9 +343,15 @@ export function Profile({ me }: { me: string }) {
       {!data && !error && <Skeleton />}
       {data && <>
         <section className="hero-card" style={{ textAlign: 'center' }}>
+          <label className={`avatar-pick${photoBusy ? ' busy' : ''}`} aria-label="Change your photo">
+            <Avatar user={data.user} size={76} />
+            <span className="avatar-edit" aria-hidden>📷</span>
+            <input type="file" accept="image/*" hidden disabled={photoBusy} onChange={e => photo(e.target.files?.[0])} />
+          </label>
           <div className="title" style={{ fontSize: 20, fontWeight: 800 }}>{displayName(data.user)}</div>
           {data.user.username && <div className="small" style={{ color: 'var(--violet)' }}>@{data.user.username}</div>}
           <div className="muted small">{data.user.email}</div>
+          {data.user.avatar_url && <button className="link-btn muted" onClick={dropPhoto}>Remove photo</button>}
           <div className="stats">
             <div><b className="num">{data.expenses}</b><span>expenses</span></div>
             <div><b className="num">{data.groups}</b><span>groups</span></div>
@@ -342,13 +366,22 @@ export function Profile({ me }: { me: string }) {
           {msg && <p className="muted small">{msg}</p>}
         </div>
 
+        <h2 className="section-title">Preferences</h2>
+        <div className="card toggle-row">
+          <span>Currency for new expenses<span className="muted small" style={{ display: 'block' }}>Balances always add up in CAD</span></span>
+          <select className="input" style={{ width: 'auto' }} aria-label="Currency for new expenses" value={currency}
+            onChange={e => { setCurrency(e.target.value); localStorage.setItem('currency', e.target.value) }}>
+            {CURRENCIES.map(c => <option key={c}>{c}</option>)}
+          </select>
+        </div>
+
         <h2 className="section-title">Password</h2>
         <div className="card" style={{ padding: 16 }}>
           <PasswordForm cta="Change password" onDone={() => setPwDone(true)} />
           {pwDone && <p className="pos small" role="status" style={{ marginBottom: 0 }}>Password changed.</p>}
         </div>
 
-        <Alerts iosBrowser={install.show && install.how === 'ios'} />
+        <Alerts iosBrowser={install.show && install.how === 'ios'} mute={mute ?? data.user.push_mute ?? []} onMute={muteKinds} />
 
         <h2 className="section-title">Privacy</h2>
         <label className="card toggle-row">
@@ -408,7 +441,12 @@ function DeleteAccount({ onClose }: { onClose: () => void }) {
 }
 
 /** "Notifications on this phone" (027). An iPhone only offers them once ChipIn is on the Home Screen. */
-function Alerts({ iosBrowser }: { iosBrowser: boolean }) {
+const KINDS = [
+  ['expenses', 'Expenses', 'Added, changed or deleted'], ['payments', 'Payments', 'Recorded or removed'],
+  ['comments', 'Comments', "On expenses you're in"], ['groups', 'Groups', 'People joining, groups deleted'],
+] as const
+
+function Alerts({ iosBrowser, mute, onMute }: { iosBrowser: boolean; mute: string[]; onMute: (m: string[]) => void }) {
   const [on, setOn] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -427,6 +465,16 @@ function Alerts({ iosBrowser }: { iosBrowser: boolean }) {
         <input type="checkbox" role="switch" checked={on} disabled={busy} onChange={e => flip(e.target.checked)} />
       </label>
     ) : <p className="card muted small" style={{ padding: 16, margin: 0 }}>Add ChipIn to your Home Screen first, then turn alerts on here.</p>}
+    {on && (
+      <div className="card" style={{ padding: '0 16px', marginTop: 8 }}>
+        {KINDS.map(([k, label, sub]) => (
+          <label key={k} className="toggle-row kind">
+            <span>{label}<span className="muted small" style={{ display: 'block' }}>{sub}</span></span>
+            <input type="checkbox" role="switch" checked={!mute.includes(k)} onChange={e => onMute(e.target.checked ? mute.filter(x => x !== k) : [...mute, k])} />
+          </label>
+        ))}
+      </div>
+    )}
     {msg && <p className="error small" role="alert">{msg}</p>}
   </>
 }

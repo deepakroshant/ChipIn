@@ -3,7 +3,10 @@ import { fromCents, type Cents } from './money'
 
 export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
 
-export type AppUser = { id: string; name: string; username: string | null; email: string; interac_contact: string | null; is_guest?: boolean }
+export type AppUser = {
+  id: string; name: string; username: string | null; email: string; interac_contact: string | null; is_guest?: boolean
+  avatar_url?: string | null; push_mute?: string[] // push_mute: alert kinds turned off (031), only loaded by api.me
+}
 export type Group = { id: string; name: string; emoji: string; colour: string; created_by: string; budget?: number | null }
 export type Expense = {
   id: string; group_id: string | null; paid_by: string; title: string
@@ -27,7 +30,7 @@ export type Notice = { id: string; type: string; reference_id: string | null; ac
 export type Settlement = { id: string; from_user_id: string; to_user_id: string; amount: number; group_id: string | null; method: string; settled_at: string }
 type Net = { user_id: string; net: number }
 
-const USER_COLS = 'id,name,username,email,interac_contact,is_guest'
+const USER_COLS = 'id,name,username,email,interac_contact,is_guest,avatar_url'
 export const toCentsN = (n: number): Cents => Math.round(n * 100)
 /** A share in CAD cents: shares are stored in the expense's currency (owed × cad_amount / total_amount). */
 type Totals = { total_amount: number; cad_amount: number } | null
@@ -60,9 +63,22 @@ async function fn<T>(name: string, body?: object): Promise<T> {
 const toMap = (rows: Net[]) => Object.fromEntries(rows.map(r => [r.user_id, toCentsN(r.net)])) as Record<string, Cents>
 
 export const api = {
-  me: (me: string) => q<AppUser>(supabase.from('users').select(USER_COLS).eq('id', me).single()),
-  updateMe: (me: string, patch: Partial<Pick<AppUser, 'name' | 'username' | 'interac_contact'>>) =>
+  me: (me: string) => q<AppUser>(supabase.from('users').select(`${USER_COLS},push_mute`).eq('id', me).single()),
+  updateMe: (me: string, patch: Partial<Pick<AppUser, 'name' | 'username' | 'interac_contact' | 'avatar_url' | 'push_mute'>>) =>
     q(supabase.from('users').update(patch).eq('id', me)),
+  /** Profile photo: public bucket 'avatars' at <me>/avatar.jpg (015–017, where the iOS app puts it too).
+   *  ?v= gives each new photo a new URL, so no phone (or offline copy) keeps showing the old one. */
+  setPhoto: async (me: string, jpegBase64: string) => {
+    const path = `${me}/avatar.jpg`
+    const { error } = await supabase.storage.from('avatars')
+      .upload(path, Uint8Array.from(atob(jpegBase64), c => c.charCodeAt(0)), { contentType: 'image/jpeg', upsert: true })
+    if (error) throw new Error("Couldn't upload the photo. Try again.")
+    await q(supabase.from('users').update({ avatar_url: `${supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl}?v=${Date.now()}` }).eq('id', me))
+  },
+  removePhoto: async (me: string) => {
+    await q(supabase.from('users').update({ avatar_url: null }).eq('id', me))
+    await supabase.storage.from('avatars').remove([`${me}/avatar.jpg`])
+  },
   /** Which social sign-ins are switched on in Supabase (public endpoint). */
   googleEnabled: async () => {
     const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY } })

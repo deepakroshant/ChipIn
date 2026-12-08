@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Settlement } from './supabase'
-import { Oops, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, toast, useCountUp, useLoad } from './ui'
+import { Avatar, Oops, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, toast, useCountUp, useLoad } from './ui'
 
 // Same list as the iOS BankApp (Services/SettlementService.swift): app link + website fallback.
 const BANKS = [
@@ -50,7 +50,7 @@ export default function Person({ me, id }: { me: string; id: string }) {
 
   return (
     <main className="app">
-      <Top title={displayName(user)} />
+      <Top title={displayName(user)} user={user} />
       <section className={`hero-card${net < 0 ? ' is-neg' : ''}`}>
         <div className="eyebrow">{net > 0 ? `${first} owes you` : net < 0 ? `You owe ${first}` : 'Balance'}</div>
         <div className={`amount num ${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}`}>{net === 0 ? 'All square ✨' : formatCAD(Math.abs(shown))}</div>
@@ -118,10 +118,11 @@ function Delta({ cents, who }: { cents: Cents; who: string }) {
   )
 }
 
-function Top({ title }: { title: string }) {
+function Top({ title, user }: { title: string; user?: AppUser }) {
   return (
     <header className="top">
       <button className="icon-btn" aria-label="Back" onClick={() => back('/')}>←</button>
+      {user && <Avatar user={user} size={36} />}
       <h1>{title}</h1>
     </header>
   )

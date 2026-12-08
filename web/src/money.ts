@@ -201,3 +201,6 @@ export function nextDue(iso: string, every: string): string {
   else t.setUTCDate(t.getUTCDate() + (every === 'weekly' ? 7 : every === 'biweekly' ? 14 : 1))
   return t.toISOString().slice(0, 10)
 }
+
+/** Currencies the Add expense picker offers. Balances always add up in CAD. */
+export const CURRENCIES = ['CAD', 'USD', 'EUR', 'GBP', 'INR', 'MXN', 'JPY', 'AUD', 'CHF', 'CNY']

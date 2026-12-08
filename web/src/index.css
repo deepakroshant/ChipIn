@@ -402,3 +402,13 @@ button.row:active { transform: scale(.985); opacity: .7; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; transition: none !important; }
 }
+
+/* Photos (Avatar in ui.tsx) */
+.avatar { display: inline-grid; place-items: center; flex: none; border-radius: 50%; object-fit: cover; font-weight: 700; letter-spacing: .3px; color: var(--violet); background: color-mix(in srgb, var(--violet) 18%, var(--card)); }
+.avatar-pick { position: relative; display: inline-block; margin-bottom: 8px; cursor: pointer; }
+.avatar-pick.busy { opacity: .6; animation: fade 1s ease-in-out infinite alternate; }
+.avatar-edit { position: absolute; right: -2px; bottom: -2px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; background: var(--accent); border: 2px solid var(--card); }
+.rail-card .avatar { margin-bottom: 6px; }
+.who-name { display: inline-flex; align-items: center; gap: 7px; }
+.toggle-row.kind { padding: 12px 0; }
+.toggle-row.kind + .toggle-row.kind { border-top: 1px solid var(--divider); }
