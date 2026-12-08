@@ -400,5 +400,43 @@ select test.eq('receipt: whoever recorded a friend''s payment can add it',
 select public.set_expense_receipt(:'taxi', null) as photo_removed;
 select test.eq('receipt: and remove it', (select count(*) from public.expenses where id = :'taxi' and receipt_url is null), 1);
 
+
+-- 21. other currencies (029): an edit keeps the currency; balances use the CAD amount
+reset role;
+insert into auth.users (id, email) values
+  ('99999999-0000-0000-0000-000000000005', 'u@test.dev'),
+  ('99999999-0000-0000-0000-000000000006', 'v@test.dev');
+insert into public.groups (id, name, created_by) values
+  ('99999999-0000-0000-0000-0000000000a5', 'Road trip', '99999999-0000-0000-0000-000000000005');
+insert into public.group_members (group_id, user_id) values
+  ('99999999-0000-0000-0000-0000000000a5', '99999999-0000-0000-0000-000000000005'),
+  ('99999999-0000-0000-0000-0000000000a5', '99999999-0000-0000-0000-000000000006');
+set role authenticated;
+\set U '''99999999-0000-0000-0000-000000000005'''
+\set V '''99999999-0000-0000-0000-000000000006'''
+\set G5 '''99999999-0000-0000-0000-0000000000a5'''
+select test.login(:U);
+select (public.create_expense('Motel', 100, :U, jsonb_build_array(
+  jsonb_build_object('user_id', :U, 'amount', 50), jsonb_build_object('user_id', :V, 'amount', 50)), :G5,
+  p_currency => 'USD', p_cad_amount => 140)).id as motel \gset
+select test.eq('usd: V owes half the CAD amount', test.bal(:V), 70);
+select (public.update_expense(:'motel', 'Motel', 120, :U, jsonb_build_array(
+  jsonb_build_object('user_id', :U, 'amount', 60), jsonb_build_object('user_id', :V, 'amount', 60)),
+  p_currency => 'USD', p_cad_amount => 168)).id is not null as edited;
+select test.eq('usd edit: stays USD with its CAD value',
+  (select count(*) from public.expenses where id = :'motel' and currency = 'USD' and total_amount = 120 and cad_amount = 168), 1);
+select test.eq('usd edit: shares stay in USD', (select owed_amount from public.expense_splits where expense_id = :'motel' and user_id = :V), 60);
+select test.eq('usd edit: the balance uses the new CAD value', test.bal(:V), 84);
+select test.raises('usd edit: needs the CAD value', format(
+  'select public.update_expense(%L, %L, 120, %L, %L, p_currency => %L)', :'motel', 'Motel', :U,
+  jsonb_build_array(jsonb_build_object('user_id', :U, 'amount', 60), jsonb_build_object('user_id', :V, 'amount', 60)), 'USD'));
+select test.raises('usd edit: a real currency code', format(
+  'select public.update_expense(%L, %L, 120, %L, %L, p_currency => %L, p_cad_amount => 168)', :'motel', 'Motel', :U,
+  jsonb_build_array(jsonb_build_object('user_id', :U, 'amount', 60), jsonb_build_object('user_id', :V, 'amount', 60)), 'us dollars'));
+select (public.update_expense(:'motel', 'Motel', 150, :U, jsonb_build_array(
+  jsonb_build_object('user_id', :U, 'amount', 75), jsonb_build_object('user_id', :V, 'amount', 75)))).id is not null as now_cad;
+select test.eq('cad edit: the CAD value is the amount', (select cad_amount from public.expenses where id = :'motel' and currency = 'CAD'), 150);
+select test.eq('cad edit: balance', test.bal(:V), 75);
+
 reset role;
 \echo 'money tests: all passed'

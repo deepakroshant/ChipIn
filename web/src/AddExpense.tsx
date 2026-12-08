@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { equalSplit, formatCAD, fromCents, itemSplit, parseAddParams, toCents, weightedSplit, type Cents } from './money'
+import { equalSplit, formatCAD, formatMoney, fromCents, itemSplit, parseAddParams, toCadCents, toCents, weightedSplit, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Repeat, type SplitType } from './supabase'
 import { NewGroup } from './Tabs'
 import { CATEGORIES, back, catEmoji, go, toJpegBase64, useLoad } from './ui'
@@ -7,7 +7,9 @@ import { CATEGORIES, back, catEmoji, go, toJpegBase64, useLoad } from './ui'
 type Initial = {
   amount: string; title: string; groupId: string; spentOn: string; paidBy: string; category: string
   mode: SplitType; picked: string[] | null; exact: Record<string, string>; repeat: Repeat
+  currency: string; rate: string // rate: CAD for 1 unit of currency
 }
+const CURRENCIES = ['CAD', 'USD', 'EUR', 'GBP', 'INR', 'MXN', 'JPY', 'AUD', 'CHF', 'CNY']
 const REPEATS: [Repeat, string][] = [['', 'Never'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']]
 const today = () => new Date().toLocaleDateString('en-CA')
 const NONE = 'none' // "No group": split with friends directly
@@ -34,18 +36,19 @@ export default function AddExpense({ me, search, editId }: { me: string; search:
     const { e, splits } = src.data
     const equal = splits.every(s => s.type === 'equal')
     initial = {
-      amount: fromCents(toCentsN(e.cad_amount)), title: e.title, groupId: e.group_id ?? NONE,
+      amount: fromCents(toCentsN(e.total_amount)), title: e.title, groupId: e.group_id ?? NONE,
       spentOn: editId ? e.spent_on : today(), paidBy: e.paid_by, category: e.category || 'Other',
       // ponytail: percent/shares aren't stored, only the amounts, so those edits open as exact amounts
       mode: equal ? 'equal' : 'exact', picked: splits.map(s => s.userId),
       exact: equal ? {} : Object.fromEntries(splits.map(s => [s.userId, fromCents(s.cents)])),
       repeat: editId && e.is_recurring ? (e.recurrence_interval ?? '') as Repeat : '',
+      currency: e.currency || 'CAD', rate: e.currency && e.currency !== 'CAD' ? String(+(e.cad_amount / e.total_amount).toFixed(6)) : '1',
     }
   } else {
     const p = parseAddParams(search)
     initial = {
       amount: p.cents ? fromCents(p.cents) : '', title: p.title ?? '', groupId: p.groupId ?? '', spentOn: today(),
-      paidBy: me, category: 'Other', mode: 'equal', picked: null, exact: {}, repeat: '',
+      paidBy: me, category: 'Other', mode: 'equal', picked: null, exact: {}, repeat: '', currency: 'CAD', rate: '1',
     }
   }
   return <ExpenseForm key={srcId ?? 'new'} me={me} initial={initial} editId={editId}
@@ -74,6 +77,9 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
   const [picked, setPicked] = useState<string[] | null>(initial.picked) // null = everyone in the group
   const [exact, setExact] = useState(initial.exact)
   const [repeat, setRepeat] = useState<Repeat>(initial.repeat)
+  const [currency, setCurrency] = useState(initial.currency)
+  const [rate, setRate] = useState(initial.rate)
+  const picking = useRef(initial.currency) // the latest pick wins if two rate lookups cross
   const [pct, setPct] = useState<Record<string, string>>({})
   const [shr, setShr] = useState<Record<string, string>>({})
   const [items, setItems] = useState<Item[] | null>(null)
@@ -96,7 +102,10 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
   const gid = groupId || (groups.data?.length === 1 ? groups.data[0].id : '')
   const members = useLoad(() => (gid === NONE ? api.friends(me) : gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
 
-  const total = toCents(amount) ?? 0
+  const total = toCents(amount) ?? 0 // in `currency`; shares too
+  const rateN = currency === 'CAD' ? 1 : Number(rate.replace(',', '.'))
+  const cadTotal = toCadCents(total, rateN)
+  const fmt = (c: Cents) => formatMoney(c, currency)
   const whoFor = (it: Item) => (it.who ?? included).filter(id => included.includes(id))
   function itemsFor() { return (items ?? []).map(it => ({ cents: it.cents, who: whoFor(it) })) }
   const people = members.data ?? []
@@ -115,12 +124,13 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
 
   const problem =
     !total ? 'Enter an amount.' :
+    !(rateN > 0) ? `Enter how many CAD 1 ${currency} is.` :
     !title.trim() ? 'Add a title.' :
     !gid ? 'Choose a group.' :
     !included.length ? 'Pick at least one person.' :
     gid === NONE && !included.some(id => id !== me) ? 'Pick who you split with.' :
     mode === 'byItem' && items?.some(it => !whoFor(it).length) ? 'Every item needs someone.' :
-    (mode === 'exact' || mode === 'byItem') && assigned !== total ? `Shares add up to ${formatCAD(assigned)}, not ${formatCAD(total)}.` :
+    (mode === 'exact' || mode === 'byItem') && assigned !== total ? `Shares add up to ${fmt(assigned)}, not ${fmt(total)}.` :
     mode === 'percent' && Math.abs(pctSum - 100) > 0.01 ? `Percents add up to ${+pctSum.toFixed(2)}%, not 100%.` :
     mode === 'shares' && !assigned ? 'Give someone at least 1 share.' : ''
 
@@ -129,6 +139,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
     setBusy(true); setError('')
     const input = {
       title: title.trim(), cents: total, paidBy, groupId: gid === NONE ? null : gid, spentOn, category, splitType: mode, shares, repeat,
+      currency, cadCents: cadTotal,
       items: mode === 'byItem' ? (items ?? []).flatMap(it => equalSplit(it.cents, whoFor(it)).map(s => ({ name: it.name, cents: s.cents, userId: s.userId }))) : [],
     }
     try {
@@ -162,6 +173,13 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
       if (category === 'Other') setCategory('Food')
     } catch (e) { setError((e as Error).message) } finally { setScanning(false) }
   }
+  async function pickCurrency(c: string) {
+    picking.current = c
+    setCurrency(c); setRate(c === 'CAD' ? '1' : '')
+    if (c === 'CAD') return
+    try { const r = await api.rate(c); if (picking.current === c) setRate(String(r)) }
+    catch (e) { if (picking.current === c) setError((e as Error).message) }
+  }
   const toggleItem = (n: number, id: string) => setItems(list => list && list.map((it, i) => {
     if (i !== n) return it
     const who = whoFor(it)
@@ -187,8 +205,18 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
           ))}
         </div>
       )}
-      <input className="amount-input num" inputMode="decimal" placeholder="$0.00" aria-label="Amount"
+      <input className="amount-input num" inputMode="decimal" placeholder={currency === 'CAD' ? '$0.00' : `0.00 ${currency}`} aria-label={`Amount in ${currency}`}
         autoFocus={!initial.amount} value={amount} onChange={e => setAmount(e.target.value)} />
+      <div className="currency-row">
+        <select aria-label="Currency" value={currency} onChange={e => pickCurrency(e.target.value)}>
+          {[...new Set([initial.currency, ...CURRENCIES])].map(c => <option key={c}>{c}</option>)}
+        </select>
+        {currency !== 'CAD' && <>
+          <span>1 {currency} =</span>
+          <input className="input rate num" inputMode="decimal" aria-label={`CAD for 1 ${currency}`} placeholder="rate" value={rate} onChange={e => setRate(e.target.value)} />
+          <span>CAD{total > 0 && rateN > 0 && <> · <b className="num">{formatCAD(cadTotal)}</b></>}</span>
+        </>}
+      </div>
       {!editId && (
         <label className={`btn ghost small scan-btn${scanning ? ' busy' : ''}`}>
           {scanning ? 'Reading receipt…' : '📷 Scan a receipt'}
@@ -263,7 +291,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
           <div className="card items-card">
             {items.map((it, n) => (
               <div key={n} className="item-row">
-                <div className="item-head"><span>{it.name}</span><span className="num">{formatCAD(it.cents)}</span></div>
+                <div className="item-head"><span>{it.name}</span><span className="num">{fmt(it.cents)}</span></div>
                 <div className="who-chips">
                   {people.filter(p => included.includes(p.id)).map(p => (
                     <button key={p.id} type="button" className="who" aria-pressed={whoFor(it).includes(p.id)} onClick={() => toggleItem(n, p.id)}>
@@ -273,7 +301,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
                 </div>
               </div>
             ))}
-            {!!extra && <div className="item-head muted small"><span>Tax + tip, shared by item cost</span><span className="num">{formatCAD(extra)}</span></div>}
+            {!!extra && <div className="item-head muted small"><span>Tax + tip, shared by item cost</span><span className="num">{fmt(extra)}</span></div>}
           </div>
         )}
         {people.map(p => {
@@ -283,11 +311,11 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
             <label key={p.id} className="check">
               <input type="checkbox" checked={on} onChange={() => toggle(p.id)} />
               <span className="main">{displayName(p)}{p.id === me && <span className="muted"> (you)</span>}</span>
-              {on && (mode === 'equal' || mode === 'byItem') && <span className="share num muted">{formatCAD(share)}</span>}
+              {on && (mode === 'equal' || mode === 'byItem') && <span className="share num muted">{fmt(share)}</span>}
               {on && mode === 'exact' && <input className="input share num" inputMode="decimal" placeholder="0.00" aria-label={`${displayName(p)}'s share`}
                 value={exact[p.id] ?? ''} onChange={e => setExact(x => ({ ...x, [p.id]: e.target.value }))} />}
               {on && (mode === 'percent' || mode === 'shares') && <>
-                <span className="num muted small">{formatCAD(share)}</span>
+                <span className="num muted small">{fmt(share)}</span>
                 <span className="unit-input">
                   <input className="input num" inputMode="decimal" aria-label={`${displayName(p)}'s ${mode === 'percent' ? 'percent' : 'shares'}`}
                     placeholder={mode === 'percent' ? String(even) : '1'}
@@ -303,7 +331,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
           ? <p className="muted small">You haven't split with anyone yet. Make a group and invite them first.</p>
           : <p className="muted small">Only you are in this group so far.{' '}
             <button type="button" className="link-btn" onClick={() => go(`/g/${gid}`)}>Invite people →</button></p>)}
-        {mode === 'exact' && <p className={`small num ${assigned === total ? 'muted' : 'neg'}`}>{formatCAD(assigned)} of {formatCAD(total)} assigned</p>}
+        {mode === 'exact' && <p className={`small num ${assigned === total ? 'muted' : 'neg'}`}>{fmt(assigned)} of {fmt(total)} assigned</p>}
         {mode === 'percent' && <p className={`small num ${Math.abs(pctSum - 100) <= 0.01 ? 'muted' : 'neg'}`}>{+pctSum.toFixed(2)}% of 100%</p>}
       </>}
 

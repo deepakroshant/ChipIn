@@ -20,6 +20,7 @@ export type ExpenseInput = {
   splitType: SplitType; shares: { userId: string; cents: Cents }[]
   items?: { name: string; cents: Cents; userId: string }[]
   repeat?: Repeat
+  currency?: string; cadCents?: Cents // amounts are in `currency`; cadCents is the CAD total (029)
 }
 export type Scan = { items: { name: string; price: number }[]; subtotal: number; tax: number; tip: number; total: number; merchant: string }
 export type Notice = { id: string; type: string; reference_id: string | null; actor_id: string | null; body: string | null; is_read: boolean; created_at: string }
@@ -28,6 +29,12 @@ type Net = { user_id: string; net: number }
 
 const USER_COLS = 'id,name,username,email,interac_contact'
 export const toCentsN = (n: number): Cents => Math.round(n * 100)
+/** A share in CAD cents: shares are stored in the expense's currency (owed × cad_amount / total_amount). */
+type Totals = { total_amount: number; cad_amount: number } | null
+const shareCad = (owed: number, t: Totals) => toCentsN(t?.total_amount ? (owed * t.cad_amount) / t.total_amount : owed)
+const inCurrency = (e: ExpenseInput) => ({
+  p_currency: e.currency ?? 'CAD', p_cad_amount: e.currency && e.currency !== 'CAD' ? fromCents(e.cadCents ?? 0) : null,
+})
 
 export function displayName(u?: AppUser): string {
   if (!u) return 'Someone'
@@ -63,11 +70,11 @@ export const api = {
     q<Expense[]>(supabase.from('expenses').select('*').order('spent_on', { ascending: false }).order('created_at', { ascending: false }).limit(limit)),
   settlements: (me: string, limit = 1000) =>
     q<Settlement[]>(supabase.from('settlements').select('*').or(`from_user_id.eq.${me},to_user_id.eq.${me}`).order('settled_at', { ascending: false }).limit(limit)),
-  /** Every split row I can see (RLS), as cents: my shares + who I split with. One query, no id list in the URL. */
+  /** Every split row I can see (RLS), in CAD cents: my shares + who I split with. One query, no id list in the URL. */
   allSplits: async () =>
-    (await q<{ expense_id: string; user_id: string; owed_amount: number }[]>(
-      supabase.from('expense_splits').select('expense_id,user_id,owed_amount').limit(5000)))
-      .map(r => ({ expenseId: r.expense_id, userId: r.user_id, cents: toCentsN(r.owed_amount) })),
+    (await q<{ expense_id: string; user_id: string; owed_amount: number; expenses: Totals }[]>(
+      supabase.from('expense_splits').select('expense_id,user_id,owed_amount,expenses(total_amount,cad_amount)').limit(5000)))
+      .map(r => ({ expenseId: r.expense_id, userId: r.user_id, cents: shareCad(r.owed_amount, r.expenses) })),
   myGroups: async (me: string) =>
     (await q<{ groups: Group }[]>(supabase.from('group_members').select('groups(*)').eq('user_id', me))).map(r => r.groups),
   group: (id: string) => q<Group>(supabase.from('groups').select('*').eq('id', id).single()),
@@ -111,19 +118,19 @@ export const api = {
   expenses: (groupId: string) =>
     q<Expense[]>(supabase.from('expenses').select('*').eq('group_id', groupId)
       .order('spent_on', { ascending: false }).order('created_at', { ascending: false })),
-  /** my share (cents) per expense id */
+  /** my share (CAD cents) per expense id */
   myShares: async (expenseIds: string[], me: string) => {
     if (!expenseIds.length) return {} as Record<string, Cents>
-    const rows = await q<{ expense_id: string; owed_amount: number }[]>(
-      supabase.from('expense_splits').select('expense_id,owed_amount').eq('user_id', me).in('expense_id', expenseIds))
-    return Object.fromEntries(rows.map(r => [r.expense_id, toCentsN(r.owed_amount)])) as Record<string, Cents>
+    const rows = await q<{ expense_id: string; owed_amount: number; expenses: Totals }[]>(
+      supabase.from('expense_splits').select('expense_id,owed_amount,expenses(total_amount,cad_amount)').eq('user_id', me).in('expense_id', expenseIds))
+    return Object.fromEntries(rows.map(r => [r.expense_id, shareCad(r.owed_amount, r.expenses)])) as Record<string, Cents>
   },
   createExpense: (e: ExpenseInput) => told(q<Expense>(supabase.rpc('create_expense', {
     p_title: e.title, p_amount: fromCents(e.cents), p_paid_by: e.paidBy, p_group_id: e.groupId,
     p_split_type: e.splitType, p_spent_on: e.spentOn, p_category: e.category,
     p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })),
     p_items: (e.items ?? []).map(i => ({ name: i.name, price: fromCents(i.cents), tax_portion: 0, assigned_to: i.userId })),
-    p_is_recurring: !!e.repeat, p_recurrence_interval: e.repeat || null,
+    p_is_recurring: !!e.repeat, p_recurrence_interval: e.repeat || null, ...inCurrency(e),
   }))),
   /** Turn repeating on ('weekly' | 'monthly' | 'yearly') or off ('') (026). */
   setRepeat: (id: string, every: Repeat) => q<void>(supabase.rpc('set_expense_repeat', { p_id: id, p_interval: every })),
@@ -133,11 +140,18 @@ export const api = {
     if (error) throw new Error("Couldn't read that receipt. Try a sharper, flatter photo.")
     return data as Scan
   },
-  /** Edit in one transaction (migration 022): row + splits swapped together. Group can't change. */
+  /** CAD for 1 unit of `from`: today's European Central Bank rate (Frankfurter, free, no key). */
+  rate: async (from: string) => {
+    const r = await fetch(`https://api.frankfurter.dev/v1/latest?base=${from}&symbols=CAD`).catch(() => null)
+    const cad = r?.ok ? (await r.json()).rates?.CAD : undefined
+    if (typeof cad !== 'number') throw new Error("Couldn't get today's rate. Type it in.")
+    return cad
+  },
+  /** Edit in one transaction (022, 029): row + splits swapped together, in any currency. Group can't change. */
   updateExpense: (id: string, e: ExpenseInput) => told(q<Expense>(supabase.rpc('update_expense', {
     p_id: id, p_title: e.title, p_amount: fromCents(e.cents), p_paid_by: e.paidBy,
     p_split_type: e.splitType, p_spent_on: e.spentOn, p_category: e.category,
-    p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })),
+    p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })), ...inCurrency(e),
   }))),
   /** Splits, items, comments and reactions go with it (on delete cascade); its receipt photo first. */
   deleteExpense: async (id: string) => {

@@ -129,6 +129,9 @@ li:last-child > .row, .row:last-child { border-bottom: 0; }
 .amount-input { font-size: 44px; font-weight: 800; letter-spacing: -1px; border: 0; padding: 8px 0; background: none; width: 100%; outline: none; }
 .sentence { color: var(--text-2); margin: 16px 0; line-height: 2.2; }
 .sentence select { border: 0; border-bottom: 2px solid var(--accent); background: none; color: var(--text); font-weight: 600; padding: 2px 0; }
+.currency-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -6px 0 10px; color: var(--text-2); font-size: 14px; }
+.currency-row select { border: 0; border-bottom: 2px solid var(--accent); background: none; color: var(--text); font-weight: 600; padding: 2px 0; }
+.currency-row .rate { width: 90px; padding: 6px 8px; text-align: center; }
 .check { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--divider); }
 .check input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
 .check .main { flex: 1; }

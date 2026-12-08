@@ -51,6 +51,7 @@ export function installDevMock(supabaseUrl: string) {
 
   window.fetch = (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+    if (url.hostname === 'api.frankfurter.dev') return json({ amount: 1, base: url.searchParams.get('base'), rates: { CAD: 1.4 } })
     if (url.origin !== new URL(supabaseUrl).origin) return real(input, init)
     const path = url.pathname.replace(/^\/rest\/v1\//, '')
     const select = url.searchParams.get('select') ?? ''
@@ -76,7 +77,7 @@ export function installDevMock(supabaseUrl: string) {
       for (const x of body.p_splits as { user_id: string; amount: string }[])
         splits.push({ expense_id: id, user_id: x.user_id, owed_amount: +x.amount, split_type: body.p_split_type })
       const row = { id, group_id: old?.group_id ?? body.p_group_id, paid_by: body.p_paid_by, title: body.p_title, total_amount: +body.p_amount,
-        currency: 'CAD', cad_amount: +body.p_amount, category: body.p_category ?? 'Other', spent_on: body.p_spent_on, created_at: old?.created_at ?? new Date().toISOString(),
+        currency: body.p_currency ?? 'CAD', cad_amount: +(body.p_cad_amount ?? body.p_amount), category: body.p_category ?? 'Other', spent_on: body.p_spent_on, created_at: old?.created_at ?? new Date().toISOString(),
         is_recurring: old ? old.is_recurring : !!body.p_is_recurring, recurrence_interval: old ? old.recurrence_interval : body.p_recurrence_interval ?? null }
       if (old) Object.assign(old, row); else expenses.unshift(row)
       return json(row)
@@ -123,8 +124,12 @@ export function installDevMock(supabaseUrl: string) {
     }
     if (path === 'expense_splits') {
       const u = url.searchParams.get('user_id')?.slice(3)
-      const ex = url.searchParams.get('expense_id')?.slice(3)
-      return json(splits.filter(x => (!u || x.user_id === u) && (!ex || x.expense_id === ex)).map(x => ({ split_type: 'equal', ...x })))
+      const exq = url.searchParams.get('expense_id') ?? '' // expense_id=eq.a or =in.(a,b) (myShares)
+      const ex = exq.match(/^in\.\((.*)\)$/)?.[1].split(',') ?? (exq ? [exq.slice(3)] : null)
+      return json(splits.filter(x => (!u || x.user_id === u) && (!ex || ex.includes(x.expense_id))).map(x => {
+        const e = expenses.find(y => y.id === x.expense_id)
+        return { split_type: 'equal', ...x, expenses: e && { total_amount: e.total_amount, cad_amount: e.cad_amount } }
+      }))
     }
     if (path === 'settlements') return json(settlements)
     if (path === 'push_subscriptions') return json([])

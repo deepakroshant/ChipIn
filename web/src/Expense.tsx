@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatCAD, nextDue } from './money'
+import { formatCAD, formatMoney, nextDue } from './money'
 import { api, displayName, toCentsN, type AppUser } from './supabase'
 import { Sheet, ago, back, catEmoji, go, toJpegBase64, useLoad } from './ui'
 
@@ -70,10 +70,10 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
             <div className="muted small">{e.category} · {date}</div>
           </div>
         </div>
-        <div className="amount num">{formatCAD(toCentsN(e.cad_amount))}</div>
+        <div className="amount num">{formatMoney(toCentsN(e.total_amount), e.currency)}</div>
         <div className="muted small">
           {name(e.paid_by)} paid{data.group ? ` · ${data.group.emoji} ${data.group.name}` : ''}
-          {e.currency !== 'CAD' && ` · ${e.total_amount} ${e.currency}`}
+          {e.currency !== 'CAD' && ` · ${formatCAD(toCentsN(e.cad_amount))} CAD`}
         </div>
         {e.is_recurring && e.recurrence_interval && (
           <div className="small" style={{ marginTop: 8, color: 'var(--gold)' }}>
@@ -104,7 +104,7 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
               <span className="title">{name(s.userId)}</span>
               <span className="sub">{s.userId === e.paid_by ? 'paid, own share' : `owes ${e.paid_by === me ? 'you' : name(e.paid_by)}`}</span>
             </span>
-            <span className="end num"><strong>{formatCAD(s.cents)}</strong></span>
+            <span className="end num"><strong>{formatMoney(s.cents, e.currency)}</strong></span>
           </li>
         ))}
       </ul>

@@ -20,8 +20,13 @@ export function toCents(input: string): Cents | null {
 
 export const fromCents = (c: Cents) => (c / 100).toFixed(2)
 
-const cad = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' })
-export const formatCAD = (c: Cents) => cad.format(c / 100)
+const formats: Record<string, Intl.NumberFormat> = {}
+/** $12.50 for CAD; US$12.50, €12.50, JP¥1,250 for the others (Canadian English style). */
+export const formatMoney = (c: Cents, currency = 'CAD') =>
+  (formats[currency] ??= new Intl.NumberFormat('en-CA', { style: 'currency', currency })).format(c / 100)
+export const formatCAD = (c: Cents) => formatMoney(c)
+/** An amount in another currency, in CAD cents, at `rate` CAD for 1 unit. */
+export const toCadCents = (c: Cents, rate: number): Cents => Math.round(c * rate)
 
 /** Split evenly; leftover cents go one each to the first people, so parts always sum to total. */
 export function equalSplit(total: Cents, userIds: string[]): { userId: string; cents: Cents }[] {

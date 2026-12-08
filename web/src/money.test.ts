@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chipScore, equalSplit, itemSplit, nextDue, personality, parseAddParams, parseCSV, parseReceiptTotal, simplifyDebts, splitwiseBalances, toCents, toCSV, weightedSplit } from './money'
+import { chipScore, equalSplit, formatMoney, itemSplit, nextDue, toCadCents, personality, parseAddParams, parseCSV, parseReceiptTotal, simplifyDebts, splitwiseBalances, toCents, toCSV, weightedSplit } from './money'
 
 describe('weightedSplit', () => {
   it('splits by shares and always sums to the total', () => {
@@ -140,5 +140,19 @@ describe('nextDue', () => {
     expect(nextDue('2028-02-29', 'yearly')).toBe('2029-02-28')
     expect(nextDue('2026-12-28', 'weekly')).toBe('2027-01-04')
     expect(nextDue('2026-12-08', 'monthly')).toBe('2027-01-08')
+  })
+})
+
+describe('other currencies', () => {
+  it('formats each currency its own way, CAD as plain dollars', () => {
+    expect(formatMoney(1250)).toBe('$12.50')
+    expect(formatMoney(1250, 'USD')).toBe('US$12.50')
+    expect(formatMoney(1250, 'EUR')).toBe('€12.50')
+    expect(formatMoney(125000, 'JPY')).toBe('JP¥1,250') // no cents; JP¥ vs CN¥
+  })
+  it('converts to CAD cents at the rate, rounding to the cent', () => {
+    expect(toCadCents(1000, 1.4)).toBe(1400)
+    expect(toCadCents(333, 1.4262)).toBe(475) // 474.92
+    expect(toCadCents(1250, 1)).toBe(1250)
   })
 })
