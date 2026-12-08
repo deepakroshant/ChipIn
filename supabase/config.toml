@@ -5,3 +5,7 @@
 # parse-receipt verifies the caller with supabase.auth.getUser() inside the function instead.
 [functions.parse-receipt]
 verify_jwt = false
+
+# push and the account functions check the caller themselves the same way.
+[functions.push]
+verify_jwt = false

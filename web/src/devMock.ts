@@ -60,6 +60,7 @@ export function installDevMock(supabaseUrl: string) {
 
     if (path === '/functions/v1/parse-receipt') return json({ merchant: 'Pizzeria Libretto', subtotal: 52, tax: 6.76, tip: 8, total: 66.76,
       items: [{ name: 'Margherita', price: 19 }, { name: 'Diavola', price: 21 }, { name: 'Caesar salad', price: 12 }] })
+    if (path === '/functions/v1/push') return json({ sent: 0 })
     if (path === '/auth/v1/settings') return json({ external: { email: true, google: true } })
     if (path.startsWith('/auth/')) return json({ user: { id: ME } })
     if (path === 'rpc/get_balances') return json([{ user_id: ROOMIE, net: 43.45 }, { user_id: MIHIR, net: 0 }].filter(r => r.net))
@@ -123,6 +124,7 @@ export function installDevMock(supabaseUrl: string) {
       return json(splits.filter(x => (!u || x.user_id === u) && (!ex || x.expense_id === ex)).map(x => ({ split_type: 'equal', ...x })))
     }
     if (path === 'settlements') return json(settlements)
+    if (path === 'push_subscriptions') return json([])
     if (path === 'notifications') {
       if (init?.method === 'HEAD') return Promise.resolve(new Response(null, { headers: { 'content-range': `*/${notices.filter(n => !n.is_read).length}` } }))
       if (init?.method === 'PATCH') { for (const n of notices) n.is_read = true; return json([]) }

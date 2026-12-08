@@ -1,10 +1,11 @@
 // The tab screens beside Home: Activity, Groups, Insights, plus Profile. Ported from the iOS app's
 // ActivityFeedView, GroupsView, InsightsView and ProfileView (minus avatars, sounds, widgets, Face ID).
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { formatCAD, toCSV, type Cents } from './money'
 import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Notice, type Settlement } from './supabase'
 import { IosInstallSheet, PasswordForm, PaymentRow, PaymentSheet, Sheet, ago, back, catEmoji, go, groupLabel, useInstall, useLoad } from './ui'
 import { ScoreCard } from './More'
+import { disablePush, enablePush, pushOn, pushSupported } from './push'
 
 const byId = (users: AppUser[]) => Object.fromEntries(users.map(u => [u.id, u])) as Record<string, AppUser>
 const Title = ({ children, action }: { children: string; action?: React.ReactNode }) => (
@@ -354,6 +355,8 @@ export function Profile({ me }: { me: string }) {
           {pwDone && <p className="pos small" role="status" style={{ marginBottom: 0 }}>Password changed.</p>}
         </div>
 
+        <Alerts iosBrowser={install.show && install.ios} />
+
         <h2 className="section-title">Privacy</h2>
         <label className="card toggle-row">
           <span>Hide balances on Home</span>
@@ -376,11 +379,35 @@ export function Profile({ me }: { me: string }) {
         <Templates me={me} />
         {howTo && <IosInstallSheet onClose={() => setHowTo(false)} />}
 
-        <button className="btn ghost block" style={{ marginTop: 24, color: 'var(--neg)' }} onClick={() => { go('/', true); supabase.auth.signOut() }}>Sign out</button>
+        <button className="btn ghost block" style={{ marginTop: 24, color: 'var(--neg)' }} onClick={async () => { await disablePush().catch(() => {}); go('/', true); supabase.auth.signOut() }}>Sign out</button>
         <p className="muted small" style={{ textAlign: "center" }}>ChipIn for web</p>
       </>}
     </main>
   )
+}
+
+/** "Notifications on this phone" (027). An iPhone only offers them once ChipIn is on the Home Screen. */
+function Alerts({ iosBrowser }: { iosBrowser: boolean }) {
+  const [on, setOn] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { pushOn().then(setOn).catch(() => {}) }, [])
+  if (!pushSupported() && !iosBrowser) return null
+  async function flip(want: boolean) {
+    setBusy(true); setMsg('')
+    try { await (want ? enablePush() : disablePush()); setOn(want) } catch (e) { setMsg((e as Error).message) }
+    setBusy(false)
+  }
+  return <>
+    <h2 className="section-title">Alerts</h2>
+    {pushSupported() ? (
+      <label className="card toggle-row">
+        <span>Notifications on this phone<span className="muted small" style={{ display: 'block' }}>New expenses, payments and comments</span></span>
+        <input type="checkbox" role="switch" checked={on} disabled={busy} onChange={e => flip(e.target.checked)} />
+      </label>
+    ) : <p className="card muted small" style={{ padding: 16, margin: 0 }}>Add ChipIn to your Home Screen first, then turn alerts on here.</p>}
+    {msg && <p className="error small" role="alert">{msg}</p>}
+  </>
 }
 
 /** Quick-add templates (expense_templates, migration 013): made from Add expense, removed here. */

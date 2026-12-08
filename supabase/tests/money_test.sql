@@ -357,5 +357,26 @@ select test.raises('repeat: only weekly, monthly or yearly', format('select publ
 select public.set_expense_repeat(:'newest_phone', '') as stopped;
 select test.eq('repeat: stop clears it', (select count(*) from public.expenses where title = 'Phone plan' and is_recurring), 0);
 
+
+-- 19. lock-screen alerts (027): one phone, one person; own rows only; browser push services only
+select test.login(:A);
+select public.save_push_subscription('https://fcm.googleapis.com/fcm/send/phone1', 'k', 'a') as saved;
+select test.eq('push: saved for me', (select count(*) from public.push_subscriptions where user_id = :A), 1);
+select test.login(:B);
+select test.eq('push: others cannot see it', (select count(*) from public.push_subscriptions), 0);
+delete from public.push_subscriptions;
+reset role;
+select test.eq('push: or delete it', (select count(*) from public.push_subscriptions where user_id = :A), 1);
+set role authenticated;
+select test.login(:B);
+select public.save_push_subscription('https://fcm.googleapis.com/fcm/send/phone1', 'k2', 'a2') as taken_over;
+reset role;
+select test.eq('push: signing in on the same phone moves it', (select count(*) from public.push_subscriptions where user_id = :B), 1);
+select test.eq('push: still one row for that phone', (select count(*) from public.push_subscriptions), 1);
+set role authenticated;
+select test.raises('push: only browser push services', $$select public.save_push_subscription('https://evil.example/x', 'k', 'a')$$);
+select test.raises('push: no direct inserts', format('insert into public.push_subscriptions (endpoint, p256dh, auth, user_id) values (%L, %L, %L, %L)',
+  'https://fcm.googleapis.com/fcm/send/x', 'k', 'a', :B));
+
 reset role;
 \echo 'money tests: all passed'

@@ -7,6 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: { importScripts: ['push-sw.js'] },  // lock-screen alerts (027)
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
         name: 'ChipIn',

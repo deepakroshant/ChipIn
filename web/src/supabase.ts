@@ -43,6 +43,10 @@ async function q<T>(p: PromiseLike<{ data: unknown; error: { message: string } |
   return data as T
 }
 
+/** Lock-screen alerts for what a change just told people (027, push function). Fire and forget. */
+const flush = () => void supabase.functions.invoke('push').catch(() => {})
+const told = <T>(p: Promise<T>) => p.then(v => { flush(); return v })
+
 const toMap = (rows: Net[]) => Object.fromEntries(rows.map(r => [r.user_id, toCentsN(r.net)])) as Record<string, Cents>
 
 export const api = {
@@ -94,10 +98,10 @@ export const api = {
     ids.length ? q<AppUser[]>(supabase.from('users').select(USER_COLS).in('id', ids)) : Promise.resolve([]),
   searchUsers: (query: string) => q<AppUser[]>(supabase.rpc('search_users', { query })),
   addMember: (groupId: string, userId: string) =>
-    q(supabase.from('group_members').insert({ group_id: groupId, user_id: userId, role: 'member' })),
+    told(q(supabase.from('group_members').insert({ group_id: groupId, user_id: userId, role: 'member' }))),
   invite: async (groupId: string, me: string) =>
     (await q<{ id: string }>(supabase.from('group_invites').insert({ group_id: groupId, created_by: me }).select('id').single())).id,
-  join: (invite: string) => q<string>(supabase.rpc('join_group', { p_invite: invite })),
+  join: (invite: string) => told(q<string>(supabase.rpc('join_group', { p_invite: invite }))),
 
   /** + = that person owes me (CAD cents) */
   balances: async () => toMap(await q<Net[]>(supabase.rpc('get_balances'))),
@@ -114,13 +118,13 @@ export const api = {
       supabase.from('expense_splits').select('expense_id,owed_amount').eq('user_id', me).in('expense_id', expenseIds))
     return Object.fromEntries(rows.map(r => [r.expense_id, toCentsN(r.owed_amount)])) as Record<string, Cents>
   },
-  createExpense: (e: ExpenseInput) => q<Expense>(supabase.rpc('create_expense', {
+  createExpense: (e: ExpenseInput) => told(q<Expense>(supabase.rpc('create_expense', {
     p_title: e.title, p_amount: fromCents(e.cents), p_paid_by: e.paidBy, p_group_id: e.groupId,
     p_split_type: e.splitType, p_spent_on: e.spentOn, p_category: e.category,
     p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })),
     p_items: (e.items ?? []).map(i => ({ name: i.name, price: fromCents(i.cents), tax_portion: 0, assigned_to: i.userId })),
     p_is_recurring: !!e.repeat, p_recurrence_interval: e.repeat || null,
-  })),
+  }))),
   /** Turn repeating on ('weekly' | 'monthly' | 'yearly') or off ('') (026). */
   setRepeat: (id: string, every: Repeat) => q<void>(supabase.rpc('set_expense_repeat', { p_id: id, p_interval: every })),
   /** Receipt photo (JPEG base64) → items via the parse-receipt Edge Function (Gemini). */
@@ -130,15 +134,16 @@ export const api = {
     return data as Scan
   },
   /** Edit in one transaction (migration 022): row + splits swapped together. Group can't change. */
-  updateExpense: (id: string, e: ExpenseInput) => q<Expense>(supabase.rpc('update_expense', {
+  updateExpense: (id: string, e: ExpenseInput) => told(q<Expense>(supabase.rpc('update_expense', {
     p_id: id, p_title: e.title, p_amount: fromCents(e.cents), p_paid_by: e.paidBy,
     p_split_type: e.splitType, p_spent_on: e.spentOn, p_category: e.category,
     p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })),
-  })),
+  }))),
   /** Splits, items, comments and reactions go with it (on delete cascade). */
   deleteExpense: async (id: string) => {
     const rows = await q<{ id: string }[]>(supabase.from('expenses').delete().eq('id', id).select('id'))
     if (!rows.length) throw new Error("You can't delete this expense.")
+    flush()
   },
   expense: (id: string) => q<Expense>(supabase.from('expenses').select('*').eq('id', id).single()),
   splitsOf: async (expenseId: string) =>
@@ -148,7 +153,7 @@ export const api = {
   comments: (expenseId: string) =>
     q<Comment[]>(supabase.from('comments').select('*').eq('expense_id', expenseId).order('created_at')),
   addComment: (expenseId: string, me: string, body: string) =>
-    q(supabase.from('comments').insert({ expense_id: expenseId, user_id: me, body })),
+    told(q(supabase.from('comments').insert({ expense_id: expenseId, user_id: me, body }))),
   deleteComment: (id: string) => q(supabase.from('comments').delete().eq('id', id)),
   reactions: (expenseId: string) =>
     q<Reaction[]>(supabase.from('reactions').select('id,expense_id,user_id,emoji').eq('expense_id', expenseId)),
@@ -160,7 +165,7 @@ export const api = {
   deleteTemplate: (id: string) => q(supabase.from('expense_templates').delete().eq('id', id)),
   unreact: (id: string) => q(supabase.from('reactions').delete().eq('id', id)),
   settle: (from: string, to: string, cents: Cents, groupId?: string) =>
-    q(supabase.rpc('settle_up', { p_from: from, p_to: to, p_amount: fromCents(cents), p_group_id: groupId ?? null })),
+    told(q(supabase.rpc('settle_up', { p_from: from, p_to: to, p_amount: fromCents(cents), p_group_id: groupId ?? null }))),
   /** What happened to me, newest first (025: written by database triggers; own rows only). */
   notices: (limit = 20) => q<Notice[]>(supabase.from('notifications').select('id,type,reference_id,actor_id,body,is_read,created_at')
     .order('created_at', { ascending: false }).limit(limit)),
@@ -171,7 +176,7 @@ export const api = {
   },
   markRead: () => q<void>(supabase.from('notifications').update({ is_read: true }).eq('is_read', false)),
   /** Payer or receiver removes a payment (024); balances go back to before it. */
-  deleteSettlement: (id: string) => q<void>(supabase.rpc('delete_settlement', { p_id: id })),
+  deleteSettlement: (id: string) => told(q<void>(supabase.rpc('delete_settlement', { p_id: id }))),
   /** Any member, once everyone in the group is square (024). Takes its expenses and payments with it. */
-  deleteGroup: (id: string) => q<void>(supabase.rpc('delete_group', { p_id: id })),
+  deleteGroup: (id: string) => told(q<void>(supabase.rpc('delete_group', { p_id: id }))),
 }
