@@ -1,0 +1,367 @@
+// The tab screens beside Home: Activity, Groups, Insights, plus Profile. Ported from the iOS app's
+// ActivityFeedView, GroupsView, InsightsView and ProfileView (minus avatars, sounds, widgets, Face ID).
+import { useState } from 'react'
+import { formatCAD, toCSV, type Cents } from './money'
+import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Settlement } from './supabase'
+import { Sheet, ago, back, catEmoji, go, useLoad } from './ui'
+import { ScoreCard } from './More'
+
+const byId = (users: AppUser[]) => Object.fromEntries(users.map(u => [u.id, u])) as Record<string, AppUser>
+const Title = ({ children, action }: { children: string; action?: React.ReactNode }) => (
+  <header className="top"><h1>{children}</h1>{action}</header>
+)
+const vars = (i: number) => ({ '--i': i }) as React.CSSProperties
+
+/* ---------------- Activity ---------------- */
+
+type Item = { id: string; at: string; e?: Expense; s?: Settlement }
+
+export function Activity({ me }: { me: string }) {
+  const { data, error } = useLoad(async () => {
+    const [ex, st] = await Promise.all([api.allExpenses(35), api.settlements(me, 15)])
+    const users = await api.users([...new Set([...ex.map(e => e.paid_by), ...st.flatMap(s => [s.from_user_id, s.to_user_id])])])
+    const items: Item[] = [...ex.map(e => ({ id: e.id, at: e.created_at || e.spent_on, e })), ...st.map(s => ({ id: s.id, at: s.settled_at, s }))]
+    return { items: items.sort((a, b) => b.at.localeCompare(a.at)), users: byId(users) }
+  }, [me])
+  const [filter, setFilter] = useState<'all' | 'expenses' | 'payments'>('all')
+  const [query, setQuery] = useState('')
+  const found = useLoad(async () => {
+    const t = query.trim()
+    if (t.length < 2) return null
+    const ex = await api.searchExpenses(t)
+    return { items: ex.map(e => ({ id: e.id, at: e.created_at || e.spent_on, e }) as Item), users: byId(await api.users([...new Set(ex.map(e => e.paid_by))])) }
+  }, [query])
+  const name = (id: string) => (id === me ? 'You' : displayName(found.data?.users[id] ?? data?.users[id]))
+  const items = (found.data?.items ?? data?.items ?? []).filter(i => filter === 'all' || (filter === 'expenses' ? i.e : i.s))
+
+  return (
+    <main className="app">
+      <Title>Activity</Title>
+      <input className="input search" type="search" placeholder="🔍  Search expenses" value={query}
+        onChange={e => setQuery(e.target.value)} aria-label="Search expenses" />
+      <div className="pills" role="tablist">
+        {(['all', 'expenses', 'payments'] as const).map(f => (
+          <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}>{f[0].toUpperCase() + f.slice(1)}</button>
+        ))}
+      </div>
+      {error && <p className="error">{error}</p>}
+      {found.data && !items.length && <p className="muted">No expenses match “{query.trim()}”.</p>}
+      {data && !found.data && !items.length && <div className="empty"><span style={{ fontSize: 40 }}>🌊</span><strong>Your feed is quiet</strong>
+        <span className="muted">Add an expense or settle up with a friend and it shows up here.</span></div>}
+      <ul className="list" key={filter}>
+        {items.map((i, n) => i.e ? (
+          <li key={i.id} style={vars(n)}>
+            <button className="row" onClick={() => go(`/e/${i.e!.id}`)}>
+              <span className="emoji">{catEmoji(i.e.category)}</span>
+              <span className="main">
+                <span className="title">{name(i.e.paid_by)} added “{i.e.title}”</span>
+                <span className="sub">{i.e.paid_by === me ? 'Paid by you · others owe their share' : "You're in this split"} · {ago(i.at)}</span>
+              </span>
+              <span className="end num"><strong>{formatCAD(toCentsN(i.e.cad_amount))}</strong></span>
+            </button>
+          </li>
+        ) : (
+          <li key={i.id} className="row" style={{ ...vars(n), cursor: 'default' }}>
+            <span className="emoji">💸</span>
+            <span className="main">
+              <span className="title">{i.s!.from_user_id === me ? `You paid ${name(i.s!.to_user_id)}` : `${name(i.s!.from_user_id)} paid ${i.s!.to_user_id === me ? 'you' : name(i.s!.to_user_id)}`}</span>
+              <span className="sub">Payment recorded · {ago(i.at)}</span>
+            </span>
+            <span className="end num pos"><strong>{formatCAD(toCentsN(i.s!.amount))}</strong></span>
+          </li>
+        ))}
+      </ul>
+    </main>
+  )
+}
+
+/* ---------------- Groups ---------------- */
+
+const COLOURS = ['#A594FF', '#FF7A1A', '#4D9BFF', '#FFBF3C', '#FF4D6D']
+const EMOJIS = ['🏠', '✈️', '🍕', '🚗', '🎉', '💼', '👥', '🏕️']
+
+export function Groups({ me }: { me: string }) {
+  const { data, error } = useLoad(async () => {
+    const groups = await api.myGroups(me)
+    const nets = await Promise.all(groups.map(g => api.groupBalances(g.id).then(n => n[me] ?? 0)))
+    return groups.map((g, i) => ({ ...g, net: nets[i] }))
+  }, [me])
+  const [creating, setCreating] = useState(false)
+
+  return (
+    <main className="app">
+      <Title action={<button className="btn small" onClick={() => setCreating(true)}>＋ New</button>}>Groups</Title>
+      {error && <p className="error">{error}</p>}
+      {data && !data.length && <div className="empty"><span style={{ fontSize: 40 }}>🏕️</span><strong>No groups yet</strong>
+        <span className="muted">Make one for your apartment, a trip, or anything shared.</span>
+        <button className="btn" onClick={() => setCreating(true)}>Create your first group</button></div>}
+      <div className="album-grid">
+        {data?.map((g, i) => (
+          <button key={g.id} className="album" style={{ ...vars(i), '--c': g.colour || '#A594FF' } as React.CSSProperties} onClick={() => go(`/g/${g.id}`)}>
+            <span className="album-art">{g.emoji}</span>
+            <span className="album-meta">
+              <span className="title">{g.name}</span>
+              <span className={`small num ${g.net > 0 ? 'pos' : g.net < 0 ? 'neg' : 'muted'}`}>
+                {g.net === 0 ? 'settled up' : `${g.net > 0 ? "you're owed" : 'you owe'} ${formatCAD(Math.abs(g.net))}`}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      {creating && <NewGroup me={me} onClose={() => setCreating(false)} />}
+    </main>
+  )
+}
+
+/** New-group sheet. Used by the Groups tab (opens the group) and Add expense (picks it). */
+export function NewGroup({ me, onClose, onCreated }: { me: string; onClose: () => void; onCreated?: (g: Group) => void }) {
+  const [name, setName] = useState('')
+  const [emoji, setEmoji] = useState('🏠')
+  const [colour, setColour] = useState(COLOURS[0])
+  const [error, setError] = useState('')
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    try {
+      const g = await api.createGroup(name.trim(), emoji, me, colour)
+      if (onCreated) onCreated(g); else go(`/g/${g.id}`)
+    } catch (err) { setError((err as Error).message) }
+  }
+  return (
+    <Sheet onClose={onClose}>
+      <form onSubmit={save} className="stack">
+        <h2 style={{ margin: 0 }}>New group</h2>
+        <input className="input" autoFocus required maxLength={40} placeholder="Group name, e.g. Roommates" value={name} onChange={e => setName(e.target.value)} aria-label="Group name" />
+        <div className="chips" role="radiogroup" aria-label="Icon">
+          {EMOJIS.map(x => <button type="button" key={x} role="radio" aria-checked={emoji === x} className="chip" onClick={() => setEmoji(x)}>{x}</button>)}
+        </div>
+        <div className="chips" role="radiogroup" aria-label="Colour">
+          {COLOURS.map(c => <button type="button" key={c} role="radio" aria-checked={colour === c} aria-label={c} className="swatch" style={{ background: c }} onClick={() => setColour(c)} />)}
+        </div>
+        {error && <p className="error">{error}</p>}
+        <button className="btn block" disabled={!name.trim()}>Create group</button>
+      </form>
+    </Sheet>
+  )
+}
+
+/* ---------------- Insights ---------------- */
+
+const PALETTE = ['#A594FF', '#FF7A1A', '#4D9BFF', '#FFBF3C', '#FF4D6D', '#8A8A8A']
+const monthKey = (d: string) => d.slice(0, 7)
+const monthName = (k: string) => new Date(k + '-15').toLocaleString('en-CA', { month: 'short' })
+
+/** All Insights numbers, worked out once per load (not during render). */
+async function loadInsights(me: string) {
+  const [ex, splits, st] = await Promise.all([api.allExpenses(), api.allSplits(), api.settlements(me, 20)])
+  const users = byId(await api.users([...new Set(splits.map(s => s.userId).filter(id => id !== me))]))
+  const mine = new Map(splits.filter(s => s.userId === me).map(s => [s.expenseId, s.cents]))
+  const share = (list: Expense[]) => list.reduce((s, e) => s + (mine.get(e.id) ?? 0), 0)
+  const thisMonth = monthKey(new Date().toLocaleDateString('en-CA'))
+  const inMonth = ex.filter(e => monthKey(e.spent_on) === thisMonth)
+  const myMonth = share(inMonth)
+  const totalMonth = inMonth.reduce((s, e) => s + toCentsN(e.cad_amount), 0)
+
+  const catTotals: Record<string, Cents> = {}
+  for (const e of inMonth) { const c = mine.get(e.id); if (c) catTotals[e.category] = (catTotals[e.category] ?? 0) + c }
+  const cats = Object.entries(catTotals).sort((a, b) => b[1] - a[1])
+  const stops: string[] = []
+  cats.reduce((from, [, c], i) => { const to = from + (c / myMonth) * 100; stops.push(`${PALETTE[i % PALETTE.length]} ${from}% ${to}%`); return to }, 0)
+
+  const months = Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 5 + i); return monthKey(d.toLocaleDateString('en-CA')) })
+  const perMonth = months.map(k => share(ex.filter(e => monthKey(e.spent_on) === k)))
+
+  const counts: Record<string, number> = {}
+  for (const s of splits) if (s.userId !== me && mine.has(s.expenseId)) counts[s.userId] = (counts[s.userId] ?? 0) + 1
+  const together = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5)
+
+  return { st, users, myMonth, totalMonth, cats, donut: stops.join(', '), months, perMonth, maxMonth: Math.max(1, ...perMonth), together }
+}
+
+export function Insights({ me }: { me: string }) {
+  const { data, error } = useLoad(() => loadInsights(me), [me])
+  if (error) return <main className="app"><Title>Insights</Title><p className="error">{error}</p></main>
+  if (!data) return <main className="app"><Title>Insights</Title><p className="muted">Loading…</p></main>
+  const { myMonth, totalMonth, cats, donut, months, perMonth, maxMonth, together } = data
+
+  return (
+    <main className="app">
+      <Title>Insights</Title>
+      <section className="hero-card">
+        <div className="eyebrow">Your share this month</div>
+        <div className="amount num" style={{ color: 'var(--violet)' }}>{formatCAD(myMonth)}</div>
+        <div className="muted small">of {formatCAD(totalMonth)} spent across your groups</div>
+      </section>
+
+      <h2 className="section-title">You</h2>
+      <ScoreCard me={me} />
+
+      {!!cats.length && <>
+        <h2 className="section-title">By category</h2>
+        <div className="card donut-card">
+          <div className="donut" style={{ background: `conic-gradient(${donut})` }} role="img" aria-label="Spending by category" />
+          <ul className="legend">
+            {cats.map(([cat, c], i) => (
+              <li key={cat}><i style={{ background: PALETTE[i % PALETTE.length] }} />{catEmoji(cat)} {cat}<span className="num muted">{formatCAD(c)}</span></li>
+            ))}
+          </ul>
+        </div>
+      </>}
+
+      <h2 className="section-title">Month by month</h2>
+      <div className="card months">
+        {months.map((k, i) => (
+          <div key={k} className="month">
+            <span className="num small muted">{perMonth[i] ? formatCAD(perMonth[i]).replace('.00', '') : ''}</span>
+            <div className="month-bar" style={{ height: `${(perMonth[i] / maxMonth) * 100}%`, animationDelay: `${i * 50}ms` }} />
+            <span className="small">{monthName(k)}</span>
+          </div>
+        ))}
+      </div>
+
+      {!!together.length && <>
+        <h2 className="section-title">Who you split with most</h2>
+        <ul className="list">
+          {together.map(([id, n], i) => (
+            <li key={id} style={vars(i)}>
+              <button className="row" onClick={() => go(`/p/${id}`)}>
+                <span className="main"><span className="title">{displayName(data.users[id])}</span></span>
+                <span className="end muted">{n} expense{n === 1 ? '' : 's'} →</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>}
+
+      {!!data.st.length && <>
+        <h2 className="section-title">Settlement history</h2>
+        <ul className="list">
+          {data.st.map((s, i) => (
+            <li key={s.id} className="row" style={{ ...vars(i), cursor: 'default' }}>
+              <span className="emoji">💸</span>
+              <span className="main"><span className="title">{new Date(s.settled_at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}</span></span>
+              <span className="end num pos"><strong>{formatCAD(toCentsN(s.amount))}</strong></span>
+            </li>
+          ))}
+        </ul>
+      </>}
+    </main>
+  )
+}
+
+/* ---------------- Profile ---------------- */
+
+/** Everything I can see, as one CSV: expenses (with my share) then payments. */
+async function exportCSV(me: string) {
+  const [ex, splits, st, groups] = await Promise.all([api.allExpenses(), api.allSplits(), api.settlements(me), api.myGroups(me)])
+  const users = byId(await api.users([...new Set([...ex.map(e => e.paid_by), ...st.flatMap(s => [s.from_user_id, s.to_user_id])])]))
+  const gName = Object.fromEntries(groups.map(g => [g.id, g.name]))
+  const mine = new Map(splits.filter(s => s.userId === me).map(s => [s.expenseId, s.cents]))
+  const who = (id: string) => (id === me ? 'You' : displayName(users[id]))
+  const money = (c: Cents) => (c / 100).toFixed(2)
+  const csv = toCSV([
+    ['Type', 'Date', 'Description', 'Category', 'Group', 'Paid by / From', 'To', 'Amount (CAD)', 'Original amount', 'Currency', 'My share (CAD)'],
+    ...ex.map(e => ['Expense', e.spent_on, e.title, e.category, e.group_id ? gName[e.group_id] ?? '' : '', who(e.paid_by), '',
+      money(toCentsN(e.cad_amount)), String(e.total_amount), e.currency, money(mine.get(e.id) ?? 0)]),
+    ...st.map(s => ['Payment', s.settled_at.slice(0, 10), `Settle up (${s.method})`, '', s.group_id ? gName[s.group_id] ?? '' : '',
+      who(s.from_user_id), who(s.to_user_id), money(toCentsN(s.amount)), '', 'CAD', '']),
+  ])
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })),
+    download: `chipin-export-${new Date().toLocaleDateString('en-CA')}.csv`,
+  })
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+export function Profile({ me }: { me: string }) {
+  const { data, error, reload } = useLoad(async () => {
+    const [user, ex, groups] = await Promise.all([api.me(me), api.allExpenses(), api.myGroups(me)])
+    return { user, expenses: ex.length, groups: groups.length }
+  }, [me])
+  const [hide, setHide] = useState(() => localStorage.getItem('hideBalances') === '1')
+  const [msg, setMsg] = useState('')
+
+  async function save(field: 'name' | 'username' | 'interac_contact', raw: string) {
+    const value = field === 'username' ? raw.toLowerCase().replace(/[^a-z0-9_]/g, '') : raw.trim()
+    if (!data || value === (data.user[field] ?? '')) return
+    try { await api.updateMe(me, { [field]: value || null }); setMsg('Saved'); reload() } catch (e) { setMsg((e as Error).message) }
+  }
+  const field = (label: string, key: 'name' | 'username' | 'interac_contact', placeholder: string, hint?: string) => data && (
+    <label className="field"><span>{label}</span>
+      <input className="input" defaultValue={data.user[key] ?? ''} placeholder={placeholder} onBlur={e => save(key, e.target.value)} />
+      {hint && <span className="muted small">{hint}</span>}
+    </label>
+  )
+
+  return (
+    <main className="app">
+      <header className="top">
+        <button className="icon-btn" aria-label="Back" onClick={() => back('/')}>←</button>
+        <h1>Profile</h1>
+      </header>
+      {error && <p className="error">{error}</p>}
+      {data && <>
+        <section className="hero-card" style={{ textAlign: 'center' }}>
+          <div className="title" style={{ fontSize: 20, fontWeight: 800 }}>{displayName(data.user)}</div>
+          {data.user.username && <div className="small" style={{ color: 'var(--violet)' }}>@{data.user.username}</div>}
+          <div className="muted small">{data.user.email}</div>
+          <div className="stats">
+            <div><b className="num">{data.expenses}</b><span>expenses</span></div>
+            <div><b className="num">{data.groups}</b><span>groups</span></div>
+          </div>
+        </section>
+
+        <h2 className="section-title">You</h2>
+        <div className="card" style={{ padding: '4px 16px' }}>
+          {field('Name', 'name', 'Your name')}
+          {field('Username', 'username', 'yourname', 'Friends can find you by @username')}
+          {field('Interac e-Transfer contact', 'interac_contact', 'Email or phone', 'Shown to people settling up with you')}
+          {msg && <p className="muted small">{msg}</p>}
+        </div>
+
+        <h2 className="section-title">Privacy</h2>
+        <label className="card toggle-row">
+          <span>Hide balances on Home</span>
+          <input type="checkbox" role="switch" checked={hide} onChange={e => { setHide(e.target.checked); localStorage.setItem('hideBalances', e.target.checked ? '1' : '0') }} />
+        </label>
+
+        <h2 className="section-title">Your data</h2>
+        <div className="card" style={{ padding: 16 }}>
+          <p className="muted small" style={{ marginTop: 0 }}>Every expense and payment you can see, with your share, as a spreadsheet (CSV). Works in Excel, Numbers, Google Sheets, or to hand to an AI assistant.</p>
+          <button className="btn block" onClick={() => exportCSV(me).catch(e => setMsg((e as Error).message))}>Download my data (CSV)</button>
+        </div>
+
+        <h2 className="section-title">Tools</h2>
+        <ul className="list">
+          <li><button className="row" onClick={() => go('/import')}><span className="emoji">📥</span><span className="main"><span className="title">Import from Splitwise</span><span className="sub">Start with your current balances</span></span><span className="end muted">→</span></button></li>
+          <li><button className="row" onClick={() => go('/shortcut')}><span className="emoji">🚕</span><span className="main"><span className="title">Auto-add Uber rides</span><span className="sub">iPhone Shortcut, one tap to save</span></span><span className="end muted">→</span></button></li>
+          <li><button className="row" onClick={() => go('/wrapped')}><span className="emoji">🎁</span><span className="main"><span className="title">Your Wrapped</span><span className="sub">Your year in splits</span></span><span className="end muted">→</span></button></li>
+        </ul>
+        <Templates me={me} />
+
+        <button className="btn ghost block" style={{ marginTop: 24, color: 'var(--neg)' }} onClick={() => { go('/', true); supabase.auth.signOut() }}>Sign out</button>
+        <p className="muted small" style={{ textAlign: "center" }}>ChipIn for web</p>
+      </>}
+    </main>
+  )
+}
+
+/** Quick-add templates (expense_templates, migration 013): made from Add expense, removed here. */
+function Templates({ me }: { me: string }) {
+  const { data, reload } = useLoad(() => api.templates(me), [me])
+  if (!data?.length) return null
+  return (
+    <>
+      <h2 className="section-title">Quick-add templates</h2>
+      <ul className="list">
+        {data.map(t => (
+          <li key={t.id} className="row" style={{ cursor: 'default' }}>
+            <span className="emoji">{catEmoji(t.category)}</span>
+            <span className="main"><span className="title">{t.title}</span><span className="sub">{t.category} · split {t.split_type === 'equal' ? 'equally' : t.split_type}</span></span>
+            <button className="link-btn muted" aria-label={`Delete template ${t.title}`} onClick={() => api.deleteTemplate(t.id).then(reload)}>✕</button>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}

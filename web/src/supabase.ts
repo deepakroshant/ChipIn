@@ -4,11 +4,23 @@ import { fromCents, type Cents } from './money'
 export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 export type AppUser = { id: string; name: string; username: string | null; email: string; interac_contact: string | null }
-export type Group = { id: string; name: string; emoji: string; colour: string; created_by: string }
+export type Group = { id: string; name: string; emoji: string; colour: string; created_by: string; budget?: number | null }
 export type Expense = {
   id: string; group_id: string | null; paid_by: string; title: string
   total_amount: number; currency: string; cad_amount: number; category: string; spent_on: string; created_at: string
+  created_by?: string | null
 }
+export type Comment = { id: string; expense_id: string; user_id: string; body: string; created_at: string }
+export type Template = { id: string; name: string; title: string; category: string; split_type: string }
+export type Reaction = { id: string; expense_id: string; user_id: string; emoji: string }
+export type SplitType = 'equal' | 'exact' | 'percent' | 'shares' | 'byItem'
+export type ExpenseInput = {
+  title: string; cents: Cents; paidBy: string; groupId: string; spentOn: string; category: string
+  splitType: SplitType; shares: { userId: string; cents: Cents }[]
+  items?: { name: string; cents: Cents; userId: string }[]
+}
+export type Scan = { items: { name: string; price: number }[]; subtotal: number; tax: number; tip: number; total: number; merchant: string }
+export type Settlement = { id: string; from_user_id: string; to_user_id: string; amount: number; group_id: string | null; method: string; settled_at: string }
 type Net = { user_id: string; net: number }
 
 const USER_COLS = 'id,name,username,email,interac_contact'
@@ -31,14 +43,41 @@ async function q<T>(p: PromiseLike<{ data: unknown; error: { message: string } |
 const toMap = (rows: Net[]) => Object.fromEntries(rows.map(r => [r.user_id, toCentsN(r.net)])) as Record<string, Cents>
 
 export const api = {
+  me: (me: string) => q<AppUser>(supabase.from('users').select(USER_COLS).eq('id', me).single()),
+  updateMe: (me: string, patch: Partial<Pick<AppUser, 'name' | 'username' | 'interac_contact'>>) =>
+    q(supabase.from('users').update(patch).eq('id', me)),
+  /** Which social sign-ins are switched on in Supabase (public endpoint). */
+  googleEnabled: async () => {
+    const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: import.meta.env.VITE_SUPABASE_ANON_KEY } })
+    return r.ok ? Boolean((await r.json()).external?.google) : false
+  },
+  /** Every expense I can see (RLS: my groups + splits I'm in), newest first. */
+  allExpenses: (limit = 1000) =>
+    q<Expense[]>(supabase.from('expenses').select('*').order('spent_on', { ascending: false }).order('created_at', { ascending: false }).limit(limit)),
+  settlements: (me: string, limit = 1000) =>
+    q<Settlement[]>(supabase.from('settlements').select('*').or(`from_user_id.eq.${me},to_user_id.eq.${me}`).order('settled_at', { ascending: false }).limit(limit)),
+  /** Every split row I can see (RLS), as cents: my shares + who I split with. One query, no id list in the URL. */
+  allSplits: async () =>
+    (await q<{ expense_id: string; user_id: string; owed_amount: number }[]>(
+      supabase.from('expense_splits').select('expense_id,user_id,owed_amount').limit(5000)))
+      .map(r => ({ expenseId: r.expense_id, userId: r.user_id, cents: toCentsN(r.owed_amount) })),
   myGroups: async (me: string) =>
     (await q<{ groups: Group }[]>(supabase.from('group_members').select('groups(*)').eq('user_id', me))).map(r => r.groups),
   group: (id: string) => q<Group>(supabase.from('groups').select('*').eq('id', id).single()),
-  createGroup: async (name: string, emoji: string, me: string) => {
-    const g = await q<Group>(supabase.from('groups').insert({ name, emoji, created_by: me }).select().single())
+  createGroup: async (name: string, emoji: string, me: string, colour = '#A594FF') => {
+    const g = await q<Group>(supabase.from('groups').insert({ name, emoji, colour, created_by: me }).select().single())
     await q(supabase.from('group_members').insert({ group_id: g.id, user_id: me, role: 'admin' }))
     return g
   },
+  updateGroup: (id: string, patch: Partial<Pick<Group, 'name' | 'emoji' | 'colour' | 'budget'>>) =>
+    q(supabase.from('groups').update(patch).eq('id', id)),
+  /** Leave a group, or remove someone from it (RLS: yourself, or any member of the group). */
+  removeMember: (groupId: string, userId: string) =>
+    q(supabase.from('group_members').delete().eq('group_id', groupId).eq('user_id', userId)),
+  /** Title search over every expense I can see. % and _ are escaped so they match literally. */
+  searchExpenses: (text: string) =>
+    q<Expense[]>(supabase.from('expenses').select('*').ilike('title', `%${text.replace(/[\\%_]/g, m => '\\' + m)}%`)
+      .order('spent_on', { ascending: false }).limit(50)),
   members: async (groupId: string) =>
     (await q<{ users: AppUser }[]>(supabase.from('group_members').select(`users(${USER_COLS})`).eq('group_id', groupId))).map(r => r.users),
   users: (ids: string[]) =>
@@ -65,14 +104,48 @@ export const api = {
       supabase.from('expense_splits').select('expense_id,owed_amount').eq('user_id', me).in('expense_id', expenseIds))
     return Object.fromEntries(rows.map(r => [r.expense_id, toCentsN(r.owed_amount)])) as Record<string, Cents>
   },
-  createExpense: (e: {
-    title: string; cents: Cents; paidBy: string; groupId: string; spentOn: string
-    splitType: 'equal' | 'exact'; shares: { userId: string; cents: Cents }[]
-  }) => q(supabase.rpc('create_expense', {
+  createExpense: (e: ExpenseInput) => q<Expense>(supabase.rpc('create_expense', {
     p_title: e.title, p_amount: fromCents(e.cents), p_paid_by: e.paidBy, p_group_id: e.groupId,
-    p_split_type: e.splitType, p_spent_on: e.spentOn,
+    p_split_type: e.splitType, p_spent_on: e.spentOn, p_category: e.category,
+    p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })),
+    p_items: (e.items ?? []).map(i => ({ name: i.name, price: fromCents(i.cents), tax_portion: 0, assigned_to: i.userId })),
+  })),
+  /** Receipt photo (JPEG base64) → items via the parse-receipt Edge Function (Gemini). */
+  scanReceipt: async (imageBase64: string) => {
+    const { data, error } = await supabase.functions.invoke('parse-receipt', { body: { imageBase64 } })
+    if (error) throw new Error("Couldn't read that receipt. Try a sharper, flatter photo.")
+    return data as Scan
+  },
+  /** Edit in one transaction (migration 022): row + splits swapped together. Group can't change. */
+  updateExpense: (id: string, e: ExpenseInput) => q<Expense>(supabase.rpc('update_expense', {
+    p_id: id, p_title: e.title, p_amount: fromCents(e.cents), p_paid_by: e.paidBy,
+    p_split_type: e.splitType, p_spent_on: e.spentOn, p_category: e.category,
     p_splits: e.shares.map(s => ({ user_id: s.userId, amount: fromCents(s.cents) })),
   })),
+  /** Splits, items, comments and reactions go with it (on delete cascade). */
+  deleteExpense: async (id: string) => {
+    const rows = await q<{ id: string }[]>(supabase.from('expenses').delete().eq('id', id).select('id'))
+    if (!rows.length) throw new Error("You can't delete this expense.")
+  },
+  expense: (id: string) => q<Expense>(supabase.from('expenses').select('*').eq('id', id).single()),
+  splitsOf: async (expenseId: string) =>
+    (await q<{ user_id: string; owed_amount: number; split_type: string }[]>(
+      supabase.from('expense_splits').select('user_id,owed_amount,split_type').eq('expense_id', expenseId)))
+      .map(r => ({ userId: r.user_id, cents: toCentsN(r.owed_amount), type: r.split_type })),
+  comments: (expenseId: string) =>
+    q<Comment[]>(supabase.from('comments').select('*').eq('expense_id', expenseId).order('created_at')),
+  addComment: (expenseId: string, me: string, body: string) =>
+    q(supabase.from('comments').insert({ expense_id: expenseId, user_id: me, body })),
+  deleteComment: (id: string) => q(supabase.from('comments').delete().eq('id', id)),
+  reactions: (expenseId: string) =>
+    q<Reaction[]>(supabase.from('reactions').select('id,expense_id,user_id,emoji').eq('expense_id', expenseId)),
+  react: (expenseId: string, me: string, emoji: string) =>
+    q(supabase.from('reactions').insert({ expense_id: expenseId, user_id: me, emoji })),
+  templates: (me: string) =>
+    q<Template[]>(supabase.from('expense_templates').select('id,name,title,category,split_type').eq('user_id', me).order('created_at')),
+  saveTemplate: (me: string, t: Omit<Template, 'id'>) => q(supabase.from('expense_templates').insert({ user_id: me, ...t })),
+  deleteTemplate: (id: string) => q(supabase.from('expense_templates').delete().eq('id', id)),
+  unreact: (id: string) => q(supabase.from('reactions').delete().eq('id', id)),
   settle: (from: string, to: string, cents: Cents, groupId?: string) =>
     q(supabase.rpc('settle_up', { p_from: from, p_to: to, p_amount: fromCents(cents), p_group_id: groupId ?? null })),
 }

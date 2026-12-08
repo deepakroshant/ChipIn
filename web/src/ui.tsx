@@ -1,21 +1,44 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { formatCAD, fromCents, toCents, type Cents } from './money'
 import { api, displayName, type AppUser } from './supabase'
 
 // ponytail: 20-line router; swap for react-router if routes grow past a handful
-export function go(to: string, replace = false) {
+type Nav = 'forward' | 'back' | 'tab'
+let nav: Nav = 'back' // go() = forward (or tab); browser/back() popstate = back
+export function go(to: string, replace = false, kind: Nav = 'forward') {
+  nav = kind
   history[replace ? 'replaceState' : 'pushState'](null, '', to)
   dispatchEvent(new PopStateEvent('popstate'))
 }
 export function useLocation() {
   const [loc, setLoc] = useState({ path: location.pathname, search: location.search })
   useEffect(() => {
-    const on = () => setLoc({ path: location.pathname, search: location.search })
+    const on = () => {
+      const update = () => flushSync(() => setLoc({ path: location.pathname, search: location.search }))
+      document.documentElement.dataset.nav = nav
+      nav = 'back'
+      // Native-feeling slide between screens where the browser supports it (Safari 18+, Chrome 111+).
+      if (document.startViewTransition) document.startViewTransition(update); else update()
+    }
     addEventListener('popstate', on)
     return () => removeEventListener('popstate', on)
   }, [])
   return loc
 }
+const CAT_EMOJI: Record<string, string> = { Food: '🍔', Travel: '✈️', Rent: '🏠', Fun: '🎉', Utilities: '💡', Other: '📦' }
+export const CATEGORIES = Object.keys(CAT_EMOJI)
+export const catEmoji = (c: string) => CAT_EMOJI[c] ?? '📦'
+
+const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+/** "3 days ago", "just now" */
+export function ago(iso: string) {
+  const s = (new Date(iso).getTime() - Date.now()) / 1000
+  for (const [unit, n] of [['year', 31536e3], ['month', 2592e3], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]] as const)
+    if (Math.abs(s) >= n) return rtf.format(Math.round(s / n), unit)
+  return 'just now'
+}
+
 export const back = (fallback = '/') => (history.length > 1 ? history.back() : go(fallback, true))
 
 /** Load data with loading + error state; `reload` re-runs it. */
@@ -31,11 +54,25 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   return { ...state, reload: () => setState(s => ({ ...s, n: s.n + 1 })) }
 }
 
-const COLORS = ['#2563eb', '#db2777', '#ea580c', '#0d9488', '#7c3aed', '#ca8a04', '#0891b2', '#be123c']
-export function Avatar({ user }: { user?: AppUser }) {
-  const id = user?.id ?? ''
-  const color = COLORS[[...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length]
-  return <span className="avatar" style={{ background: color }} aria-hidden>{displayName(user).slice(0, 1).toUpperCase()}</span>
+/** Animate a cents value from its last value to `target` (ease-out), for the big balance numbers. */
+export function useCountUp(target: Cents, ms = 700) {
+  const [value, setValue] = useState(0)
+  const from = useRef(0)
+  useEffect(() => {
+    const start = from.current, t0 = performance.now()
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    let raf = 0
+    const tick = (t: number) => {
+      const k = still ? 1 : Math.min(1, (t - t0) / ms)
+      const v = Math.round(start + (target - start) * (1 - (1 - k) ** 3))
+      from.current = v
+      setValue(v)
+      if (k < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [target, ms])
+  return value
 }
 
 /** "+ = owed to you" amount with words, Splitwise-style. */
@@ -49,16 +86,80 @@ export function Balance({ cents, zero = 'settled up' }: { cents: Cents; zero?: s
   )
 }
 
+/** Bottom sheet on the native <dialog>: Esc, focus trapping and screen-reader modal come from the browser. */
 export function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    addEventListener('keydown', esc)
-    return () => removeEventListener('keydown', esc)
-  }, [onClose])
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { ref.current?.showModal() }, [])
   return (
-    <div className="backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-modal onClick={e => e.stopPropagation()}>{children}</div>
-    </div>
+    <dialog ref={ref} className="sheet" onClose={onClose} onClick={e => e.target === ref.current && onClose()}>
+      <div className="sheet-body">{children}</div>
+    </dialog>
+  )
+}
+
+/** "Hide balances" from Profile: amounts show as dots on Home. */
+export const balancesHidden = () => localStorage.getItem('hideBalances') === '1'
+
+/** Chip, the ChipIn mascot (port of ChipMascotView.swift): mood follows your balance. Tap to bounce. */
+export function Mascot({ cents, size = 64 }: { cents: Cents; size?: number }) {
+  const id = useId()
+  const [bounce, setBounce] = useState(false)
+  const mood = cents > 5000 ? 'happy' : cents < -5000 ? 'stressed' : 'neutral'
+  const c = mood === 'happy' ? '#FFBF3C' : mood === 'stressed' ? '#FF4D6D' : '#FF7A1A'
+  const ink = 'rgb(0 0 0 / .75)'
+  return (
+    <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-label={`Chip looks ${mood}`}
+      className={`mascot${bounce ? ' bounce' : ''}`} style={{ '--glow': c } as React.CSSProperties}
+      onClick={() => setBounce(true)} onAnimationEnd={e => e.animationName === 'bounce' && setBounce(false)}>
+      <defs>
+        <radialGradient id={`${id}b`} cx=".35" cy=".28" r=".75">
+          <stop offset="0" stopColor={c} stopOpacity=".95" /><stop offset=".55" stopColor={c} /><stop offset="1" stopColor={c} stopOpacity=".65" />
+        </radialGradient>
+        <radialGradient id={`${id}s`} cx=".3" cy=".22" r=".4">
+          <stop offset="0" stopColor="#fff" stopOpacity=".45" /><stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <clipPath id={`${id}c`}><circle cx="50" cy="50" r="48" /></clipPath>
+      </defs>
+      <g clipPath={`url(#${id}c)`}>
+        <circle cx="50" cy="50" r="48" fill={`url(#${id}b)`} />
+        <circle cx="50" cy="50" r="48" fill={`url(#${id}s)`} />
+        {mood === 'happy' && <g fill="#FF5FA0" fillOpacity=".28"><ellipse cx="31" cy="64" rx="9" ry="7" /><ellipse cx="69" cy="64" rx="9" ry="7" /></g>}
+        {mood === 'happy'
+          ? <g fill="none" stroke={ink} strokeWidth="3.6" strokeLinecap="round"><path d="M29 48q5-7 10 0" /><path d="M61 48q5-7 10 0" /></g>
+          : mood === 'stressed'
+            ? <g fill={ink}><ellipse cx="34" cy="44" rx="6.5" ry="5" /><ellipse cx="66" cy="44" rx="6.5" ry="5" /></g>
+            : <g fill={ink}><circle cx="34" cy="46" r="5" /><circle cx="66" cy="46" r="5" /></g>}
+        <path fill="none" stroke={ink} strokeLinecap="round" strokeWidth={mood === 'neutral' ? 3.2 : 4.2}
+          d={mood === 'happy' ? 'M34 58q16 18 32 0' : mood === 'stressed' ? 'M36 74q14-12 28 0' : 'M40 63q10 7 20 0'} />
+        <circle cx="78" cy="76" r="11" fill="rgb(0 0 0 / .25)" />
+        <text x="78" y="80.5" textAnchor="middle" fontSize="12" fontWeight="700" fill="rgb(255 255 255 / .75)">¢</text>
+      </g>
+    </svg>
+  )
+}
+
+const ICONS: Record<string, ReactNode> = {
+  home: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />,
+  bell: <path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" />,
+  groups: <><circle cx="9" cy="8" r="3.5" /><circle cx="17" cy="9" r="2.5" /><path d="M2.5 20c.5-4 3.2-6 6.5-6s6 2 6.5 6zM16 14c3 0 5 1.6 5.5 5" /></>,
+  chart: <path d="M4 20V11M10 20V5M16 20v-7M21 20H3" />,
+}
+const TABS = [['/', 'Home', 'home'], ['/activity', 'Activity', 'bell'], ['/groups', 'Groups', 'groups'], ['/insights', 'Insights', 'chart']] as const
+
+/** iOS-style bottom tab bar with the raised + in the middle (port of CITabBar in ContentView.swift). */
+export function TabBar({ path }: { path: string }) {
+  const tab = ([to, label, icon]: (typeof TABS)[number]) => (
+    <button key={to} className="tab" aria-current={path === to ? 'page' : undefined} onClick={() => path !== to && go(to, true, 'tab')}>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill={path === to ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden>{ICONS[icon]}</svg>
+      <span>{label}</span>
+    </button>
+  )
+  return (
+    <nav className="tabbar" aria-label="Main">
+      {TABS.slice(0, 2).map(tab)}
+      <button className="tab-fab" aria-label="Add expense" onClick={() => go('/add')}>+</button>
+      {TABS.slice(2).map(tab)}
+    </nav>
   )
 }
 

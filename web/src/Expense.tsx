@@ -1,0 +1,137 @@
+import { useState } from 'react'
+import { formatCAD } from './money'
+import { api, displayName, toCentsN, type AppUser } from './supabase'
+import { Sheet, ago, back, catEmoji, go, useLoad } from './ui'
+
+// Must match the reactions.emoji check constraint (migration 011, same set as the iOS ReactionsBar).
+const EMOJIS = ['👍', '🔥', '😂', '🙏', '💀']
+
+/** One expense: who owes what, reactions, comments, and Edit / Duplicate / Delete. Port of ExpenseDetailView.swift. */
+export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
+  const { data, error, reload } = useLoad(async () => {
+    const [e, splits, comments, reactions] = await Promise.all([api.expense(id), api.splitsOf(id), api.comments(id), api.reactions(id)])
+    const [group, users] = await Promise.all([
+      e.group_id ? api.group(e.group_id) : Promise.resolve(null),
+      api.users([...new Set([e.paid_by, ...splits.map(s => s.userId), ...comments.map(c => c.user_id)])]),
+    ])
+    return { e, splits, comments, reactions, group, users: Object.fromEntries(users.map(u => [u.id, u])) as Record<string, AppUser> }
+  }, [id])
+  const [confirm, setConfirm] = useState(false)
+  const [text, setText] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const top = (
+    <header className="top">
+      <button className="icon-btn" aria-label="Back" onClick={() => back('/')}>←</button>
+      <h1>Expense</h1>
+      {data && <button className="link-btn" onClick={() => go(`/edit/${id}`)}>Edit</button>}
+    </header>
+  )
+  if (error) return <main className="app">{top}<p className="error">{error.includes('0 rows') ? 'This expense was deleted.' : error}</p></main>
+  if (!data) return <main className="app">{top}<p className="muted">Loading…</p></main>
+
+  const { e } = data
+  const name = (uid: string) => (uid === me ? 'You' : displayName(data.users[uid]))
+  const date = new Date(e.spent_on + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+  const mine = (emoji: string) => data.reactions.find(r => r.user_id === me && r.emoji === emoji)
+  const run = async (fn: () => Promise<unknown>) => {
+    setMsg('')
+    try { await fn(); return true } catch (err) { setMsg((err as Error).message); return false }
+  }
+
+  async function remove() {
+    setBusy(true)
+    if (await run(() => api.deleteExpense(id))) back(e.group_id ? `/g/${e.group_id}` : '/')
+    else { setBusy(false); setConfirm(false) }
+  }
+  async function send(ev: React.FormEvent) {
+    ev.preventDefault()
+    const body = text.trim()
+    if (body && await run(() => api.addComment(id, me, body))) { setText(''); reload() }
+  }
+
+  return (
+    <main className="app">
+      {top}
+      <section className="hero-card">
+        <div className="expense-head">
+          <span className="emoji big">{catEmoji(e.category)}</span>
+          <div style={{ minWidth: 0 }}>
+            <div className="expense-title">{e.title}</div>
+            <div className="muted small">{e.category} · {date}</div>
+          </div>
+        </div>
+        <div className="amount num">{formatCAD(toCentsN(e.cad_amount))}</div>
+        <div className="muted small">
+          {name(e.paid_by)} paid{data.group ? ` · ${data.group.emoji} ${data.group.name}` : ''}
+          {e.currency !== 'CAD' && ` · ${e.total_amount} ${e.currency}`}
+        </div>
+      </section>
+
+      <div className="reactions" role="group" aria-label="Reactions">
+        {EMOJIS.map(x => {
+          const n = data.reactions.filter(r => r.emoji === x).length
+          const r = mine(x)
+          return (
+            <button key={x} className="reaction" aria-pressed={!!r} aria-label={`React ${x}`}
+              onClick={() => run(() => (r ? api.unreact(r.id) : api.react(id, me, x))).then(reload)}>
+              {x}{n > 0 && <span className="num">{n}</span>}
+            </button>
+          )
+        })}
+      </div>
+
+      <h2 className="section-title">Split</h2>
+      <ul className="list">
+        {data.splits.map((s, i) => (
+          <li key={s.userId} className="row" style={{ cursor: 'default', '--i': i } as React.CSSProperties}>
+            <span className="main">
+              <span className="title">{name(s.userId)}</span>
+              <span className="sub">{s.userId === e.paid_by ? 'paid, own share' : `owes ${e.paid_by === me ? 'you' : name(e.paid_by)}`}</span>
+            </span>
+            <span className="end num"><strong>{formatCAD(s.cents)}</strong></span>
+          </li>
+        ))}
+      </ul>
+
+      <h2 className="section-title">Comments</h2>
+      <ul className="list">
+        {data.comments.map(c => (
+          <li key={c.id} className="row" style={{ cursor: 'default' }}>
+            <span className="main">
+              <span className="title">{name(c.user_id)} <span className="muted small">· {ago(c.created_at)}</span></span>
+              <span className="sub comment-body">{c.body}</span>
+            </span>
+            {c.user_id === me && (
+              <button className="link-btn muted" aria-label="Delete comment" onClick={() => run(() => api.deleteComment(c.id)).then(reload)}>✕</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!data.comments.length && <p className="muted small" style={{ margin: '0 4px' }}>No comments yet. Say something about it.</p>}
+      <form className="comment-form" onSubmit={send}>
+        <input className="input" maxLength={500} placeholder="Add a comment…" value={text} onChange={ev => setText(ev.target.value)} aria-label="Comment" />
+        <button className="btn" disabled={!text.trim()}>Send</button>
+      </form>
+      {msg && <p className="error" role="alert">{msg}</p>}
+
+      <div className="expense-actions">
+        <button className="btn ghost" onClick={() => go(`/edit/${id}`)}>✏️ Edit</button>
+        <button className="btn ghost" onClick={() => go(`/add?dup=${id}`)}>⧉ Duplicate</button>
+        <button className="btn ghost danger" onClick={() => setConfirm(true)}>🗑 Delete</button>
+      </div>
+
+      {confirm && (
+        <Sheet onClose={() => setConfirm(false)}>
+          <h2 style={{ margin: '0 0 6px' }}>Delete “{e.title}”?</h2>
+          <p className="muted" style={{ marginTop: 0 }}>It's removed for everyone in the split, with its comments, and balances update right away. This can't be undone.</p>
+          <div className="stack">
+            <button className="btn block danger-fill" disabled={busy} onClick={remove}>{busy ? 'Deleting…' : 'Delete expense'}</button>
+            <button className="btn ghost block" onClick={() => setConfirm(false)}>Cancel</button>
+          </div>
+        </Sheet>
+      )}
+    </main>
+  )
+}

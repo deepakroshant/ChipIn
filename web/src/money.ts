@@ -31,6 +31,17 @@ export function equalSplit(total: Cents, userIds: string[]): { userId: string; c
   return userIds.map((userId, i) => ({ userId, cents: base + (i < extra ? 1 : 0) }))
 }
 
+/** Split by weights (shares 2:1:1, or percents 50/25/25). Largest remainder, so parts always sum to total. */
+export function weightedSplit(total: Cents, weights: { userId: string; w: number }[]): { userId: string; cents: Cents }[] {
+  const sum = weights.reduce((s, x) => s + Math.max(0, x.w), 0)
+  if (!sum) return weights.map(x => ({ userId: x.userId, cents: 0 }))
+  const raw = weights.map(x => (total * Math.max(0, x.w)) / sum)
+  const out = raw.map((r, i) => ({ userId: weights[i].userId, cents: Math.floor(r) }))
+  let left = total - out.reduce((s, x) => s + x.cents, 0)
+  for (const i of raw.map((_, i) => i).sort((a, b) => (raw[b] % 1) - (raw[a] % 1))) { if (!left) break; out[i].cents++; left-- }
+  return out
+}
+
 /** Fewest payments that square everyone. nets: + = is owed, - = owes. Greedy, largest first. */
 export function simplifyDebts(nets: Record<string, Cents>): Transfer[] {
   const creditors = Object.entries(nets).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1])
@@ -77,4 +88,101 @@ export function parseAddParams(search: string): AddPrefill {
   const group = q.get('group')
   if (group && UUID.test(group)) out.groupId = group
   return out
+}
+
+/** RFC 4180 CSV: quote every field that has a comma, quote or newline; double inner quotes.
+ *  Also neutralises spreadsheet formulas (=, +, -, @ at the start) so a title like "=HYPERLINK(...)" can't run in Excel. */
+export function toCSV(rows: (string | number | null | undefined)[][]): string {
+  const cell = (v: string | number | null | undefined) => {
+    let s = v == null ? '' : String(v)
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  return rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n'
+}
+
+/**
+ * Receipt split: each item is shared evenly by the people who had it; tax + tip are spread in
+ * proportion to what each person's items cost. Parts always sum to items + extra.
+ */
+export function itemSplit(items: { cents: Cents; who: string[] }[], extra: Cents): { userId: string; cents: Cents }[] {
+  const sub: Record<string, Cents> = {}
+  for (const it of items) for (const s of equalSplit(it.cents, it.who)) sub[s.userId] = (sub[s.userId] ?? 0) + s.cents
+  const ids = Object.keys(sub)
+  const add = weightedSplit(extra, ids.map(id => ({ userId: id, w: sub[id] })))
+  return ids.map((id, i) => ({ userId: id, cents: sub[id] + add[i].cents }))
+}
+
+/** Minimal RFC 4180 reader (quoted fields, "" escapes, CRLF). Enough for a Splitwise export. */
+export function parseCSV(text: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = [], cell = '', quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++ }
+      else if (c === '"') quoted = false
+      else cell += c
+    } else if (c === '"') quoted = true
+    else if (c === ',') { row.push(cell); cell = '' }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++
+      row.push(cell); cell = ''
+      if (row.some(x => x !== '')) rows.push(row)
+      row = []
+    } else cell += c
+  }
+  row.push(cell)
+  if (row.some(x => x !== '')) rows.push(row)
+  return rows
+}
+
+/**
+ * Splitwise "Export as spreadsheet": header `Date,Description,Category,Cost,Currency,<member>...`
+ * and a final "Total balance" row. Returns each member's balance in cents (+ = is owed).
+ */
+export function splitwiseBalances(csv: string): Record<string, Cents> | null {
+  // ponytail: format from Splitwise's export as documented; re-check against a real file if it fails
+  const rows = parseCSV(csv.replace(/^﻿/, ''))
+  const head = rows[0]
+  if (!head || head.length < 6 || !/^date$/i.test(head[0].trim())) return null
+  const last = [...rows].reverse().find(r => /total balance/i.test(r.join(' ')))
+  if (!last) return null
+  const out: Record<string, Cents> = {}
+  head.slice(5).forEach((name, i) => {
+    const raw = (last[5 + i] ?? '').trim()
+    const neg = raw.startsWith('-')
+    const c = toCents(raw.replace('-', '')) ?? 0
+    if (name.trim()) out[name.trim()] = neg ? -c : c
+  })
+  return out
+}
+
+/**
+ * ChipIn Score, 300–850 (ChipInScore.swift's scale and tiers). iOS shipped it with sample numbers;
+ * here every factor comes from real data. Each factor is 0..1.
+ */
+export function chipScore(f: { iOwe: Cents; owedEver: Cents; paymentsMade: number; recentExpenses: number; groups: number }) {
+  const factors = [
+    { key: 'settled', label: 'Pays back', weight: 0.35, v: f.owedEver ? Math.max(0, 1 - f.iOwe / f.owedEver) : 1 },
+    { key: 'debt', label: 'Low debt', weight: 0.2, v: Math.max(0, 1 - f.iOwe / 20000) },
+    { key: 'payments', label: 'Settles up', weight: 0.15, v: Math.min(f.paymentsMade / 5, 1) },
+    { key: 'active', label: 'Active', weight: 0.15, v: Math.min(f.recentExpenses / 10, 1) },
+    { key: 'groups', label: 'Groups', weight: 0.15, v: Math.min(f.groups / 6, 1) },
+  ]
+  const score = Math.round(300 + factors.reduce((s, x) => s + x.v * x.weight, 0) * 550)
+  const tier = score >= 750 ? 'Excellent' : score >= 650 ? 'Good' : score >= 550 ? 'Fair' : 'Needs work'
+  return { score, tier, factors }
+}
+
+/** Spending personality, same rules as SpendingPersonalityView.swift. */
+export function personality(f: { paidCats: string[]; involved: number; oldestDebtDays: number }) {
+  if (f.oldestDebtDays > 21) return { name: 'The Ghost', emoji: '👻', line: 'Your debts are ageing. Time to settle up 👀' }
+  const counts: Record<string, number> = {}
+  for (const c of f.paidCats) counts[c] = (counts[c] ?? 0) + 1
+  const top = Math.max(0, ...Object.values(counts))
+  if (f.paidCats.length / Math.max(1, f.involved) > 0.6) return { name: 'The Banker', emoji: '🏦', line: "You're always the one who covers the group." }
+  if (Object.keys(counts).length >= 4) return { name: 'The Wild Card', emoji: '🎲', line: 'You spend across every category. Adventurous.' }
+  if (f.paidCats.length && top / f.paidCats.length > 0.7) return { name: 'The Regular', emoji: '🍕', line: "Creature of habit, and there's nothing wrong with that." }
+  return { name: 'The Fair One', emoji: '⚖️', line: 'You settle fast. Your friends love you for it.' }
 }

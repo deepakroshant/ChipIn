@@ -1,35 +1,120 @@
-import { useMemo, useState } from 'react'
-import { equalSplit, formatCAD, fromCents, parseAddParams, toCents, type Cents } from './money'
-import { api, displayName, type AppUser } from './supabase'
-import { back, go, useLoad } from './ui'
+import { useRef, useState } from 'react'
+import { equalSplit, formatCAD, fromCents, itemSplit, parseAddParams, toCents, weightedSplit, type Cents } from './money'
+import { api, displayName, toCentsN, type AppUser, type SplitType } from './supabase'
+import { NewGroup } from './Tabs'
+import { CATEGORIES, back, catEmoji, go, useLoad } from './ui'
 
-/** Full-height add sheet. Also the target of the iOS Shortcut: /add?amount=&title=&group=&text= */
-export default function AddExpense({ me, search }: { me: string; search: string }) {
-  const prefill = useMemo(() => parseAddParams(search), [search])
-  const fromShortcut = new URLSearchParams(search).has('text') || new URLSearchParams(search).has('amount')
+type Initial = {
+  amount: string; title: string; groupId: string; spentOn: string; paidBy: string; category: string
+  mode: SplitType; picked: string[] | null; exact: Record<string, string>
+}
+const today = () => new Date().toLocaleDateString('en-CA')
+type Item = { name: string; cents: Cents; who: string[] | null } // who null = everyone in the split
 
-  const [amount, setAmount] = useState(prefill.cents ? fromCents(prefill.cents) : '')
-  const [title, setTitle] = useState(prefill.title ?? '')
-  const [groupId, setGroupId] = useState(prefill.groupId ?? '')
-  const [spentOn, setSpentOn] = useState(() => new Date().toLocaleDateString('en-CA'))
-  const [paidBy, setPaidBy] = useState(me)
-  const [mode, setMode] = useState<'equal' | 'exact'>('equal')
-  const [excluded, setExcluded] = useState<Set<string>>(new Set())
-  const [exact, setExact] = useState<Record<string, string>>({})
+/** Phone photo → small JPEG (base64) so the upload stays fast and under the function's limits. */
+async function toJpegBase64(file: File, max = 1600) {
+  const bmp = await createImageBitmap(file)
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) })
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.8).split(',')[1]
+}
+
+/**
+ * Add, edit (/edit/:id) or duplicate (/add?dup=:id) an expense.
+ * Also the target of the iOS Shortcut: /add?amount=&title=&group=&text=
+ */
+export default function AddExpense({ me, search, editId }: { me: string; search: string; editId?: string }) {
+  const params = new URLSearchParams(search)
+  const srcId = editId ?? params.get('dup')
+  const src = useLoad(async () => {
+    if (!srcId) return null
+    const [e, splits] = await Promise.all([api.expense(srcId), api.splitsOf(srcId)])
+    return { e, splits }
+  }, [srcId])
+
+  if (src.error) return <main className="app"><Header title="Expense" onCancel={() => back('/')} /><p className="error">{src.error}</p></main>
+  if (srcId && !src.data) return <main className="app"><Header title="Expense" onCancel={() => back('/')} /><p className="muted">Loading…</p></main>
+
+  let initial: Initial
+  if (src.data) {
+    const { e, splits } = src.data
+    const equal = splits.every(s => s.type === 'equal')
+    initial = {
+      amount: fromCents(toCentsN(e.cad_amount)), title: e.title, groupId: e.group_id ?? '',
+      spentOn: editId ? e.spent_on : today(), paidBy: e.paid_by, category: e.category || 'Other',
+      // ponytail: percent/shares aren't stored, only the amounts, so those edits open as exact amounts
+      mode: equal ? 'equal' : 'exact', picked: splits.map(s => s.userId),
+      exact: equal ? {} : Object.fromEntries(splits.map(s => [s.userId, fromCents(s.cents)])),
+    }
+  } else {
+    const p = parseAddParams(search)
+    initial = {
+      amount: p.cents ? fromCents(p.cents) : '', title: p.title ?? '', groupId: p.groupId ?? '', spentOn: today(),
+      paidBy: me, category: 'Other', mode: 'equal', picked: null, exact: {},
+    }
+  }
+  return <ExpenseForm key={srcId ?? 'new'} me={me} initial={initial} editId={editId}
+    fromShortcut={params.has('text') || params.has('amount')} duplicate={!editId && !!srcId} />
+}
+
+function Header({ title, onCancel }: { title: string; onCancel: () => void }) {
+  return (
+    <header className="top">
+      <button className="icon-btn" aria-label="Cancel" onClick={onCancel}>✕</button>
+      <h1>{title}</h1>
+    </header>
+  )
+}
+
+function ExpenseForm({ me, initial, editId, fromShortcut, duplicate }: {
+  me: string; initial: Initial; editId?: string; fromShortcut: boolean; duplicate: boolean
+}) {
+  const [amount, setAmount] = useState(initial.amount)
+  const [title, setTitle] = useState(initial.title)
+  const [groupId, setGroupId] = useState(initial.groupId)
+  const [spentOn, setSpentOn] = useState(initial.spentOn)
+  const [paidBy, setPaidBy] = useState(initial.paidBy)
+  const [category, setCategory] = useState(initial.category)
+  const [mode, setMode] = useState<SplitType>(initial.mode)
+  const [picked, setPicked] = useState<string[] | null>(initial.picked) // null = everyone in the group
+  const [exact, setExact] = useState(initial.exact)
+  const [pct, setPct] = useState<Record<string, string>>({})
+  const [shr, setShr] = useState<Record<string, string>>({})
+  const [items, setItems] = useState<Item[] | null>(null)
+  const [extra, setExtra] = useState<Cents>(0) // receipt tax + tip
+  const [scanning, setScanning] = useState(false)
+  const [newGroup, setNewGroup] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [days] = useState(() => Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() - i)
+    return { iso: d.toLocaleDateString('en-CA'), wd: i === 0 ? 'Today' : i === 1 ? 'Yest.' : d.toLocaleDateString('en-CA', { weekday: 'short' }), n: d.getDate() }
+  }))
+  const dateInput = useRef<HTMLInputElement>(null)
 
   const groups = useLoad(() => api.myGroups(me), [me])
+  const templates = useLoad(() => api.templates(me), [me])
+  const [saved, setSaved] = useState(false)
   // Default to the only group, so the roommate case is zero taps.
   const gid = groupId || (groups.data?.length === 1 ? groups.data[0].id : '')
   const members = useLoad(() => (gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
 
   const total = toCents(amount) ?? 0
+  const whoFor = (it: Item) => (it.who ?? included).filter(id => included.includes(id))
+  function itemsFor() { return (items ?? []).map(it => ({ cents: it.cents, who: whoFor(it) })) }
   const people = members.data ?? []
-  const included = people.filter(p => !excluded.has(p.id)).map(p => p.id)
-  const shares: { userId: string; cents: Cents }[] = mode === 'equal'
-    ? equalSplit(total, included)
-    : included.map(id => ({ userId: id, cents: toCents(exact[id] ?? '') ?? 0 }))
+  const included = people.filter(p => !picked || picked.includes(p.id)).map(p => p.id)
+  const num = (s: string | undefined, d: number) => (s === undefined || s === '' ? d : Number(s) || 0)
+  // a blank % box means the even share shown as its placeholder
+  const even = included.length ? +(100 / included.length).toFixed(2) : 0
+  const pctSum = included.reduce((s, id) => s + num(pct[id], even), 0)
+  const shares: { userId: string; cents: Cents }[] =
+    mode === 'equal' ? equalSplit(total, included)
+    : mode === 'exact' ? included.map(id => ({ userId: id, cents: toCents(exact[id] ?? '') ?? 0 }))
+    : mode === 'percent' ? weightedSplit(total, included.map(id => ({ userId: id, w: num(pct[id], even) })))
+    : mode === 'shares' ? weightedSplit(total, included.map(id => ({ userId: id, w: num(shr[id], 1) })))
+    : itemSplit(itemsFor(), extra)
   const assigned = shares.reduce((s, x) => s + x.cents, 0)
 
   const problem =
@@ -37,42 +122,111 @@ export default function AddExpense({ me, search }: { me: string; search: string 
     !title.trim() ? 'Add a title.' :
     !gid ? 'Choose a group.' :
     !included.length ? 'Pick at least one person.' :
-    mode === 'exact' && assigned !== total ? `Shares add up to ${formatCAD(assigned)}, not ${formatCAD(total)}.` : ''
+    mode === 'byItem' && items?.some(it => !whoFor(it).length) ? 'Every item needs someone.' :
+    (mode === 'exact' || mode === 'byItem') && assigned !== total ? `Shares add up to ${formatCAD(assigned)}, not ${formatCAD(total)}.` :
+    mode === 'percent' && Math.abs(pctSum - 100) > 0.01 ? `Percents add up to ${+pctSum.toFixed(2)}%, not 100%.` :
+    mode === 'shares' && !assigned ? 'Give someone at least 1 share.' : ''
 
   async function save() {
     if (problem) return setError(problem)
     setBusy(true); setError('')
+    const input = {
+      title: title.trim(), cents: total, paidBy, groupId: gid, spentOn, category, splitType: mode, shares,
+      items: mode === 'byItem' ? (items ?? []).flatMap(it => equalSplit(it.cents, whoFor(it)).map(s => ({ name: it.name, cents: s.cents, userId: s.userId }))) : [],
+    }
     try {
-      await api.createExpense({ title: title.trim(), cents: total, paidBy, groupId: gid, spentOn, splitType: mode, shares })
-      go(`/g/${gid}`, true)
+      if (editId) { await api.updateExpense(editId, input); back(`/e/${editId}`) }
+      else { await api.createExpense(input); go(`/g/${gid}`, true) }
     } catch (e) { setError((e as Error).message); setBusy(false) }
   }
 
+  async function scan(file?: File) {
+    if (!file) return
+    setScanning(true); setError('')
+    try {
+      const r = await api.scanReceipt(await toJpegBase64(file))
+      const list = r.items.map(i => ({ name: i.name, cents: Math.round(i.price * 100), who: null }))
+      if (!list.length) throw new Error('No items found on that receipt.')
+      const ex = Math.round((r.tax + r.tip) * 100)
+      setItems(list); setExtra(ex); setMode('byItem')
+      setAmount(fromCents(list.reduce((s, i) => s + i.cents, 0) + ex))
+      if (r.merchant && !title.trim()) setTitle(r.merchant.slice(0, 80))
+      if (category === 'Other') setCategory('Food')
+    } catch (e) { setError((e as Error).message) } finally { setScanning(false) }
+  }
+  const toggleItem = (n: number, id: string) => setItems(list => list && list.map((it, i) => {
+    if (i !== n) return it
+    const who = whoFor(it)
+    return { ...it, who: who.includes(id) ? who.filter(x => x !== id) : [...who, id] }
+  }))
+
+  const toggle = (id: string) => setPicked(included.includes(id) ? included.filter(x => x !== id) : [...included, id])
   const name = (u: AppUser) => (u.id === me ? 'you' : displayName(u))
+  const older = !days.some(d => d.iso === spentOn)
 
   return (
     <main className="app">
-      <header className="top">
-        <button className="icon-btn" aria-label="Cancel" onClick={() => back(gid ? `/g/${gid}` : '/')}>✕</button>
-        <h1>Add expense</h1>
-      </header>
+      <Header title={editId ? 'Edit expense' : duplicate ? 'Copy expense' : 'Add expense'} onCancel={() => back(editId ? `/e/${editId}` : gid ? `/g/${gid}` : '/')} />
       {fromShortcut && <p className="muted small">From your Shortcut. Check it and tap Save.</p>}
 
+      {!editId && !!templates.data?.length && (
+        <div className="pick-rail" aria-label="Quick add">
+          {templates.data.map(t => (
+            <button key={t.id} type="button" className="pick" onClick={() => {
+              setTitle(t.title); setCategory(CATEGORIES.includes(t.category) ? t.category : 'Other')
+              if (['equal', 'exact', 'percent', 'shares'].includes(t.split_type)) setMode(t.split_type as SplitType)
+            }}>⚡ {t.title}</button>
+          ))}
+        </div>
+      )}
       <input className="amount-input num" inputMode="decimal" placeholder="$0.00" aria-label="Amount"
-        autoFocus={!prefill.cents} value={amount} onChange={e => setAmount(e.target.value)} />
-      <label className="field"><span>What was it?</span>
-        <input className="input" maxLength={80} placeholder="Uber to work" value={title} onChange={e => setTitle(e.target.value)} />
+        autoFocus={!initial.amount} value={amount} onChange={e => setAmount(e.target.value)} />
+      {!editId && (
+        <label className={`btn ghost small scan-btn${scanning ? ' busy' : ''}`}>
+          {scanning ? 'Reading receipt…' : '📷 Scan a receipt'}
+          <input type="file" accept="image/*" capture="environment" hidden disabled={scanning} onChange={e => scan(e.target.files?.[0])} />
+        </label>
+      )}
+      <label className="field"><span>What was it?{title.trim() && !editId && !templates.data?.some(t => t.title === title.trim()) && (
+          <button type="button" className="link-btn" style={{ float: 'right', padding: 0 }} disabled={saved} onClick={() =>
+            api.saveTemplate(me, { name: title.trim(), title: title.trim(), category, split_type: mode === 'byItem' ? 'equal' : mode })
+              .then(() => { setSaved(true); templates.reload() }, (e: Error) => setError(e.message))}>{saved ? 'Saved ✓' : '☆ Save as quick-add'}</button>)}</span>
+        <input className="input" maxLength={80} placeholder="Uber to work" value={title} onChange={e => { setTitle(e.target.value); setSaved(false) }} />
       </label>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <label className="field" style={{ flex: 1 }}><span>Group</span>
-          <select className="input" value={gid} onChange={e => { setGroupId(e.target.value); setExcluded(new Set()) }}>
-            <option value="" disabled>Choose…</option>
-            {groups.data?.map(g => <option key={g.id} value={g.id}>{g.emoji} {g.name}</option>)}
-          </select>
-        </label>
-        <label className="field"><span>Date</span>
-          <input className="input" type="date" value={spentOn} onChange={e => setSpentOn(e.target.value)} />
-        </label>
+
+      <div className="field"><span>Category</span>
+        <div className="pick-rail" role="radiogroup" aria-label="Category">
+          {CATEGORIES.map(c => (
+            <button key={c} type="button" role="radio" aria-checked={category === c} className="pick" onClick={() => setCategory(c)}>{catEmoji(c)} {c}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="field"><span>Group{editId && ' (can’t change when editing)'}</span>
+        <div className="pick-rail" role="radiogroup" aria-label="Group">
+          {groups.data?.filter(g => !editId || g.id === gid).map(g => (
+            <button key={g.id} type="button" role="radio" aria-checked={gid === g.id} className="pick group" disabled={!!editId}
+              onClick={() => { setGroupId(g.id); setPicked(null) }}>{g.emoji} {g.name}</button>
+          ))}
+          {!editId && <button type="button" className="pick add" onClick={() => setNewGroup(true)}>＋ New group</button>}
+        </div>
+      </div>
+
+      <div className="field"><span>When</span>
+        <div className="pick-rail" role="radiogroup" aria-label="Date">
+          {days.map(d => (
+            <button key={d.iso} type="button" role="radio" aria-checked={spentOn === d.iso} aria-label={d.iso} className="pick day" onClick={() => setSpentOn(d.iso)}>
+              <small>{d.wd}</small><b>{d.n}</b>
+            </button>
+          ))}
+          <button type="button" role="radio" aria-checked={older} className="pick day other"
+            onClick={() => { const el = dateInput.current; if (el) { try { el.showPicker() } catch { el.focus() } } }}>
+            <small>{older ? new Date(spentOn + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short' }) : 'Older'}</small>
+            <b>{older ? new Date(spentOn + 'T12:00:00').getDate() : '📅'}</b>
+          </button>
+          <input ref={dateInput} type="date" className="hidden-date" tabIndex={-1} aria-hidden max={days[0].iso} value={spentOn}
+            onChange={e => e.target.value && setSpentOn(e.target.value)} />
+        </div>
       </div>
 
       {!!people.length && <>
@@ -81,38 +235,67 @@ export default function AddExpense({ me, search }: { me: string; search: string 
           <select value={paidBy} onChange={e => setPaidBy(e.target.value)} aria-label="Paid by">
             {people.map(p => <option key={p.id} value={p.id}>{name(p)}</option>)}
           </select>
-          {' '}and split{' '}
-          <select value={mode} onChange={e => setMode(e.target.value as 'equal' | 'exact')} aria-label="Split type">
-            <option value="equal">equally</option>
-            <option value="exact">by exact amounts</option>
-          </select>
         </p>
+        <div className="pills split" role="tablist" aria-label="How to split">
+          {([['equal', 'Equally'], ['exact', 'Exact $'], ['percent', 'By %'], ['shares', 'Shares'], ...(items ? [['byItem', 'Items']] : [])] as [SplitType, string][]).map(([m, label]) => (
+            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>{label}</button>
+          ))}
+        </div>
 
-        <h2 className="section-title">For whom</h2>
+        {mode === 'byItem' && items && (
+          <div className="card items-card">
+            {items.map((it, n) => (
+              <div key={n} className="item-row">
+                <div className="item-head"><span>{it.name}</span><span className="num">{formatCAD(it.cents)}</span></div>
+                <div className="who-chips">
+                  {people.filter(p => included.includes(p.id)).map(p => (
+                    <button key={p.id} type="button" className="who" aria-pressed={whoFor(it).includes(p.id)} onClick={() => toggleItem(n, p.id)}>
+                      {p.id === me ? 'You' : displayName(p).split(' ')[0]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {!!extra && <div className="item-head muted small"><span>Tax + tip, shared by item cost</span><span className="num">{formatCAD(extra)}</span></div>}
+          </div>
+        )}
         {people.map(p => {
-          const on = !excluded.has(p.id)
+          const on = included.includes(p.id)
           const share = shares.find(s => s.userId === p.id)?.cents ?? 0
           return (
             <label key={p.id} className="check">
-              <input type="checkbox" checked={on} onChange={() => setExcluded(s => {
-                const n = new Set(s); if (on) n.add(p.id); else n.delete(p.id); return n
-              })} />
+              <input type="checkbox" checked={on} onChange={() => toggle(p.id)} />
               <span className="main">{displayName(p)}{p.id === me && <span className="muted"> (you)</span>}</span>
-              {on && (mode === 'equal'
-                ? <span className="share num muted">{formatCAD(share)}</span>
-                : <input className="input share num" inputMode="decimal" placeholder="0.00" aria-label={`${displayName(p)}'s share`}
-                    value={exact[p.id] ?? ''} onChange={e => setExact(x => ({ ...x, [p.id]: e.target.value }))} />)}
+              {on && (mode === 'equal' || mode === 'byItem') && <span className="share num muted">{formatCAD(share)}</span>}
+              {on && mode === 'exact' && <input className="input share num" inputMode="decimal" placeholder="0.00" aria-label={`${displayName(p)}'s share`}
+                value={exact[p.id] ?? ''} onChange={e => setExact(x => ({ ...x, [p.id]: e.target.value }))} />}
+              {on && (mode === 'percent' || mode === 'shares') && <>
+                <span className="num muted small">{formatCAD(share)}</span>
+                <span className="unit-input">
+                  <input className="input num" inputMode="decimal" aria-label={`${displayName(p)}'s ${mode === 'percent' ? 'percent' : 'shares'}`}
+                    placeholder={mode === 'percent' ? String(even) : '1'}
+                    value={(mode === 'percent' ? pct : shr)[p.id] ?? ''}
+                    onChange={e => (mode === 'percent' ? setPct : setShr)(x => ({ ...x, [p.id]: e.target.value }))} />
+                  <i>{mode === 'percent' ? '%' : '×'}</i>
+                </span>
+              </>}
             </label>
           )
         })}
+        {people.length === 1 && <p className="muted small">Only you are in this group so far.{' '}
+          <button type="button" className="link-btn" onClick={() => go(`/g/${gid}`)}>Invite people →</button></p>}
         {mode === 'exact' && <p className={`small num ${assigned === total ? 'muted' : 'neg'}`}>{formatCAD(assigned)} of {formatCAD(total)} assigned</p>}
+        {mode === 'percent' && <p className={`small num ${Math.abs(pctSum - 100) <= 0.01 ? 'muted' : 'neg'}`}>{+pctSum.toFixed(2)}% of 100%</p>}
       </>}
 
       {(error || groups.error || members.error) && <p className="error">{error || groups.error || members.error}</p>}
 
       <div className="sticky-save">
-        <button className="btn block" disabled={busy || !!problem} onClick={save}>{busy ? 'Saving…' : problem || 'Save'}</button>
+        <button className="btn block" disabled={busy || !!problem} onClick={save}>{busy ? 'Saving…' : problem || (editId ? 'Save changes' : 'Save')}</button>
       </div>
+
+      {newGroup && <NewGroup me={me} onClose={() => setNewGroup(false)}
+        onCreated={g => { setNewGroup(false); setGroupId(g.id); setPicked(null); groups.reload() }} />}
     </main>
   )
 }

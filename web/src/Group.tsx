@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { formatCAD, simplifyDebts, type Transfer } from './money'
-import { api, displayName, toCentsN, type AppUser } from './supabase'
-import { Avatar, SettleSheet, back, go, useLoad } from './ui'
+import { formatCAD, simplifyDebts, toCents, type Transfer } from './money'
+import { api, displayName, toCentsN, type AppUser, type Group } from './supabase'
+import { SettleSheet, Sheet, back, go, useCountUp, useLoad } from './ui'
 
 export default function GroupScreen({ me, groupId }: { me: string; groupId: string }) {
   const { data, error, reload } = useLoad(async () => {
@@ -9,10 +9,18 @@ export default function GroupScreen({ me, groupId }: { me: string; groupId: stri
       api.group(groupId), api.members(groupId), api.expenses(groupId), api.groupBalances(groupId),
     ])
     const myShares = await api.myShares(expenses.map(e => e.id), me)
-    return { group, members, expenses, nets, myShares }
+    const month = new Date().toLocaleDateString('en-CA').slice(0, 7)
+    const monthSpent = expenses.filter(e => e.spent_on.startsWith(month)).reduce((s, e) => s + toCentsN(e.cad_amount), 0)
+    // Leaderboard (GroupLeaderboardView.swift): who paid the most, and how often
+    const paid: Record<string, { cents: number; n: number }> = {}
+    for (const e of expenses) { const p = (paid[e.paid_by] ??= { cents: 0, n: 0 }); p.cents += toCentsN(e.cad_amount); p.n++ }
+    const board = members.map(m => ({ id: m.id, ...(paid[m.id] ?? { cents: 0, n: 0 }) })).sort((a, b) => b.cents - a.cents)
+    return { group, members, expenses, nets, myShares, monthSpent, board }
   }, [groupId, me])
-  const [tab, setTab] = useState<'expenses' | 'balances'>('expenses')
+  const [tab, setTab] = useState<'expenses' | 'balances' | 'stats'>('expenses')
+  const [settings, setSettings] = useState(false)
   const [settle, setSettle] = useState<Transfer | null>(null)
+  const shownNet = useCountUp(data?.nets[me] ?? 0)
 
   if (error) return <main className="app"><Top title="Group" /><p className="error">{error}</p></main>
   if (!data) return <main className="app"><Top title="" /><p className="muted">Loading…</p></main>
@@ -24,27 +32,55 @@ export default function GroupScreen({ me, groupId }: { me: string; groupId: stri
 
   return (
     <main className="app">
-      <Top title={`${data.group.emoji} ${data.group.name}`} />
-      <p className="muted small" style={{ margin: '0 0 8px' }}>
-        My balance <strong className={`num ${myNet > 0 ? 'pos' : myNet < 0 ? 'neg' : ''}`}>{formatCAD(myNet)}</strong>
-        {'  ·  '}Total spent <strong className="num">{formatCAD(spent)}</strong>
-      </p>
+      <Top title={`${data.group.emoji} ${data.group.name}`}
+        action={<button className="round-btn" aria-label="Group settings" onClick={() => setSettings(true)}>⋯</button>} />
+      <section className="hero">
+        <div className="label">{myNet > 0 ? 'You are owed' : myNet < 0 ? 'You owe' : 'My balance'}</div>
+        <div className={`amount num ${myNet > 0 ? 'pos' : myNet < 0 ? 'neg' : ''}`}>{myNet === 0 ? 'All settled' : formatCAD(Math.abs(shownNet))}</div>
+        <div className="muted small">Total spent <strong className="num">{formatCAD(spent)}</strong></div>
+        {!!data.group.budget && (() => {
+          const budget = toCentsN(data.group.budget), used = data.monthSpent / budget
+          return (
+            <div className="budget">
+              <div className="small"><span className="muted">This month </span><b className="num">{formatCAD(data.monthSpent)}</b><span className="muted"> of {formatCAD(budget)} budget</span></div>
+              <div className="budget-track"><div className={`budget-fill${used > 1 ? ' over' : ''}`} style={{ width: `${Math.min(100, used * 100)}%` }} /></div>
+              {used > 1 && <div className="neg small">Over budget by {formatCAD(data.monthSpent - budget)}</div>}
+            </div>
+          )
+        })()}
+      </section>
 
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" style={{ '--n': 3, '--t': ['expenses', 'balances', 'stats'].indexOf(tab) } as React.CSSProperties}>
         <button role="tab" aria-selected={tab === 'expenses'} onClick={() => setTab('expenses')}>Expenses</button>
         <button role="tab" aria-selected={tab === 'balances'} onClick={() => setTab('balances')}>Balances</button>
+        <button role="tab" aria-selected={tab === 'stats'} onClick={() => setTab('stats')}>Stats</button>
       </div>
 
-      {tab === 'expenses' ? (
+      <div className="tab-panel" key={tab}>
+      {tab === 'stats' ? (
         <ul className="list">
-          {data.expenses.map(e => {
+          {data.board.map((b, i) => (
+            <li key={b.id} className="row" style={{ cursor: 'default', '--i': i } as React.CSSProperties}>
+              <span className="emoji">{['👑', '🥈', '🥉'][i] ?? '🙂'}</span>
+              <span className="main">
+                <span className="title">{name(b.id)}</span>
+                <span className="sub">paid for {b.n} expense{b.n === 1 ? '' : 's'}</span>
+              </span>
+              <span className="end num"><strong>{formatCAD(b.cents)}</strong>{spent ? `${Math.round((b.cents / spent) * 100)}% of all` : ''}</span>
+            </li>
+          ))}
+        </ul>
+      ) : tab === 'expenses' ? (
+        <ul className="list">
+          {data.expenses.map((e, i) => {
             const d = new Date(e.spent_on + 'T12:00:00')
             const total = toCentsN(e.cad_amount)
             const share = data.myShares[e.id] ?? 0
             const iPaid = e.paid_by === me
             const lent = iPaid ? total - share : 0
             return (
-              <li key={e.id} className="row" style={{ cursor: 'default' }}>
+              <li key={e.id} style={{ '--i': i } as React.CSSProperties}>
+                <button className="row" onClick={() => go(`/e/${e.id}`)}>
                 <span className="date">{d.toLocaleString('en-CA', { month: 'short' })}<b>{d.getDate()}</b></span>
                 <span className="main">
                   <span className="title">{e.title}</span>
@@ -55,6 +91,7 @@ export default function GroupScreen({ me, groupId }: { me: string; groupId: stri
                     : !iPaid && share > 0 ? <span className="neg">you borrowed<strong>{formatCAD(share)}</strong></span>
                     : <span className="muted">not involved</span>}
                 </span>
+                </button>
               </li>
             )
           })}
@@ -64,6 +101,7 @@ export default function GroupScreen({ me, groupId }: { me: string; groupId: stri
         <Balances me={me} groupId={groupId} members={data.members} nets={data.nets} name={name}
           onSettle={setSettle} onChanged={reload} />
       )}
+      </div>
 
       <button className="fab" aria-label="Add expense" onClick={() => go(`/add?group=${groupId}`)}>+</button>
 
@@ -71,16 +109,55 @@ export default function GroupScreen({ me, groupId }: { me: string; groupId: stri
         <SettleSheet me={me} groupId={groupId} cents={settle.cents} from={byId[settle.from]} to={byId[settle.to]}
           onClose={() => setSettle(null)} onDone={() => { setSettle(null); reload() }} />
       )}
+      {settings && <GroupSettings me={me} group={data.group} myNet={myNet} onClose={() => setSettings(false)} onSaved={() => { setSettings(false); reload() }} />}
     </main>
   )
 }
 
-function Top({ title }: { title: string }) {
+function Top({ title, action }: { title: string; action?: React.ReactNode }) {
   return (
     <header className="top">
       <button className="icon-btn" aria-label="Back" onClick={() => back('/')}>←</button>
       <h1>{title}</h1>
+      {action}
     </header>
+  )
+}
+
+const EMOJIS = ['🏠', '✈️', '🍕', '🚗', '🎉', '💼', '👥', '🏕️']
+
+/** Rename, change icon, set a monthly budget (GroupBudgetView.swift), or leave the group. */
+function GroupSettings({ me, group, myNet, onClose, onSaved }: { me: string; group: Group; myNet: number; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(group.name)
+  const [emoji, setEmoji] = useState(group.emoji)
+  const [budget, setBudget] = useState(group.budget ? String(group.budget) : '')
+  const [error, setError] = useState('')
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    const b = budget.trim() ? toCents(budget) : null
+    if (budget.trim() && !b) return setError('Budget must be an amount, like 600.')
+    try { await api.updateGroup(group.id, { name: name.trim(), emoji, budget: b ? b / 100 : null }); onSaved() } catch (err) { setError((err as Error).message) }
+  }
+  async function leave() {
+    try { await api.removeMember(group.id, me); go('/groups', true, 'tab') } catch (err) { setError((err as Error).message) }
+  }
+  return (
+    <Sheet onClose={onClose}>
+      <form className="stack" onSubmit={save}>
+        <h2 style={{ margin: 0 }}>Group settings</h2>
+        <input className="input" required maxLength={40} value={name} onChange={e => setName(e.target.value)} aria-label="Group name" />
+        <div className="chips" role="radiogroup" aria-label="Icon">
+          {EMOJIS.map(x => <button type="button" key={x} role="radio" aria-checked={emoji === x} className="chip" onClick={() => setEmoji(x)}>{x}</button>)}
+        </div>
+        <label className="field" style={{ margin: 0 }}><span>Monthly budget (optional)</span>
+          <input className="input num" inputMode="decimal" placeholder="e.g. 600" value={budget} onChange={e => setBudget(e.target.value)} />
+        </label>
+        {error && <p className="error">{error}</p>}
+        <button className="btn block" disabled={!name.trim()}>Save</button>
+        <button type="button" className="btn ghost block danger" disabled={myNet !== 0} onClick={leave}>Leave group</button>
+        {myNet !== 0 && <p className="muted small" style={{ margin: 0 }}>You can leave once your balance here is settled.</p>}
+      </form>
+    </Sheet>
   )
 }
 
@@ -92,15 +169,22 @@ function Balances({ me, groupId, members, nets, name, onSettle, onChanged }: {
   const transfers = simplifyDebts(nets)
   return (
     <>
+      <div className="list" style={{ padding: '6px 16px' }}>
       {members.map(m => {
         const c = nets[m.id] ?? 0
         return (
           <div key={m.id} className="bar-row">
-            <div className="who"><span>{name(m.id)}</span><span className={`num ${c > 0 ? 'pos' : c < 0 ? 'neg' : 'muted'}`}>{formatCAD(c)}</span></div>
+            <div className="who">
+              <span>{name(m.id)}{c === 0 && m.id !== me && (
+                <button className="link-btn muted" onClick={() => confirm(`Remove ${displayName(m)} from this group?`) &&
+                  api.removeMember(groupId, m.id).then(onChanged, (e: Error) => alert(e.message))}>Remove</button>)}</span>
+              <span className={`num ${c > 0 ? 'pos' : c < 0 ? 'neg' : 'muted'}`}>{formatCAD(c)}</span>
+            </div>
             {c !== 0 && <div className={`bar ${c > 0 ? 'pos' : 'neg'}`} style={{ width: `${(Math.abs(c) / max) * 100}%` }} />}
           </div>
         )
       })}
+      </div>
 
       <h2 className="section-title">How to settle</h2>
       <ul className="list">
@@ -153,7 +237,6 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
         {results.map(u => (
           <li key={u.id}>
             <button className="row" onClick={() => add(u)}>
-              <Avatar user={u} />
               <span className="main"><span className="title">{displayName(u)}</span><span className="sub">{u.username ? `@${u.username}` : u.email}</span></span>
               <span className="btn small">Add</span>
             </button>

@@ -180,5 +180,37 @@ select test.eq('exact email finds the person', (select count(*) from public.sear
 select test.eq('name match masks the email',
   (select count(*) from public.search_users('bob') where email = 'b•••@test.dev' and interac_contact is null), 1);
 
+-- 13. update_expense (022): edit swaps the splits in one go; outsiders can't edit
+select test.login(:A);
+select id as rent_id from public.expenses where title = 'Rent' \gset
+select (public.update_expense(:'rent_id', 'Rent (fixed)', 60, :B, jsonb_build_array(
+  jsonb_build_object('user_id', :A, 'amount', 30), jsonb_build_object('user_id', :B, 'amount', 30)), 'Rent')).title = 'Rent (fixed)' as edited;
+select test.eq('edit: one split row per person', (select count(*) from public.expense_splits where expense_id = :'rent_id'), 2);
+select test.eq('edit: amount updated', (select cad_amount from public.expenses where id = :'rent_id'), 60);
+select test.eq('edit: group nets still sum to zero', (select sum(net) from public.group_balances(:G)), 0);
+select test.raises('edit: shares must add up',
+  format('select public.update_expense(%L, %L, 60, %L, %L::jsonb)', :'rent_id', 'X', :A, jsonb_build_array(jsonb_build_object('user_id', :A, 'amount', 10))));
+select test.raises('edit: cannot add a non-member to a group expense',
+  format('select public.update_expense(%L, %L, 10, %L, %L::jsonb)', :'rent_id', 'X', :A, jsonb_build_array(jsonb_build_object('user_id', :C, 'amount', 10))));
+select test.login(:C);
+select test.raises('edit: non-member cannot edit a group expense',
+  format('select public.update_expense(%L, %L, 10, %L, %L::jsonb)', :'rent_id', 'X', :C, jsonb_build_array(jsonb_build_object('user_id', :C, 'amount', 10))));
+
+-- 14. comments + reactions (023): only people who can see the expense, only as themselves
+select test.login(:B);
+insert into public.comments (expense_id, user_id, body) values (:'rent_id', :B, 'paid!');
+insert into public.reactions (expense_id, user_id, emoji) values (:'rent_id', :B, '👍');
+select test.raises('comment: cannot post as someone else',
+  format('insert into public.comments (expense_id, user_id, body) values (%L, %L, %L)', :'rent_id', :A, 'fake'));
+select test.login(:A);
+select test.eq('comment: group member sees it', (select count(*) from public.comments where expense_id = :'rent_id'), 1);
+delete from public.comments where expense_id = :'rent_id';
+select test.eq('comment: cannot delete someone else''s', (select count(*) from public.comments where expense_id = :'rent_id'), 1);
+select test.login(:C);
+select test.eq('comment: outsider sees nothing', (select count(*) from public.comments), 0);
+select test.eq('reaction: outsider sees nothing', (select count(*) from public.reactions), 0);
+select test.raises('reaction: outsider cannot react',
+  format('insert into public.reactions (expense_id, user_id, emoji) values (%L, %L, %L)', :'rent_id', :C, '🔥'));
+
 reset role;
 \echo 'money tests: all passed'
