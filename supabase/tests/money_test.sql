@@ -542,5 +542,16 @@ reset role;
 select test.eq('claim: Sam is gone entirely', (select count(*) from public.users where id = :SAM) + (select count(*) from auth.users where id = :SAM), 0);
 select test.eq('claim: no payment to themselves left', (select count(*) from public.settlements where from_user_id = to_user_id), 0);
 
+-- 24. Alerts from the database (031). Every notice above already went through poke_push (a no-op
+--     here, no pg_net). Which kinds to mute is your own setting only.
+select test.eq('poke: one trigger on notifications', (select count(*) from pg_trigger where tgname = 'notifications_push'), 1);
+set role authenticated;
+select test.login(:A);
+update public.users set push_mute = '{payments,comments}' where id = :A;
+update public.users set push_mute = '{expenses}' where id = :B;  -- not mine: RLS changes nothing
+reset role;
+select test.eq('mute: mine is saved', (select cardinality(push_mute) from public.users where id = :A), 2);
+select test.eq('mute: not someone else''s', (select cardinality(push_mute) from public.users where id = :B), 0);
+
 reset role;
 \echo 'money tests: all passed'

@@ -41,6 +41,9 @@ export function ago(iso: string) {
 
 export const back = (fallback = '/') => (history.length > 1 ? history.back() : go(fallback, true))
 
+// A tapped lock-screen alert while ChipIn is open: the service worker (push-sw.js) says where to go.
+navigator.serviceWorker?.addEventListener('message', e => typeof e.data?.go === 'string' && go(e.data.go))
+
 /** Something changed (a notice arrived, a payment was deleted): every loaded screen fetches again. */
 export const refresh = () => dispatchEvent(new Event('chipin:refresh'))
 

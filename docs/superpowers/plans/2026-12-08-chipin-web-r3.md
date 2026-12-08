@@ -105,8 +105,8 @@ SQL: `settle_up` (signature unchanged), `delete_settlement(p_id uuid) returns vo
 
 ### Task 1: Ship what is already built
 
-- [ ] Commit the uncommitted R2 web work, the recolour, migrations 022/023, their tests and this plan. Leave out `.omc/`, `supabase/.temp/` and `ChipIn/ChipIn/.claude/`.
-- [ ] Push `pwa-rebuild`.
+- [x] Commit the uncommitted R2 web work, the recolour, migrations 022/023, their tests and this plan. Leave out `.omc/`, `supabase/.temp/` and `ChipIn/ChipIn/.claude/`.
+- [x] Push `pwa-rebuild`.
 
 ## Phase 1: money correctness and accounts
 
@@ -114,53 +114,53 @@ SQL: `settle_up` (signature unchanged), `delete_settlement(p_id uuid) returns vo
 
 **Files:** create `supabase/migrations/024_payments_and_groups.sql`; test `supabase/tests/money_test.sql` §15–16.
 
-- [ ] **Tests first (§15)**: new users X, Y; groups G1 and G2, both {X,Y}. X pays 40 in G1 (20/20) and 10 in G2 (5/5). Y records `settle_up(Y, X, 30)` with no group.
+- [x] **Tests first (§15)**: new users X, Y; groups G1 and G2, both {X,Y}. X pays 40 in G1 (20/20) and 10 in G2 (5/5). Y records `settle_up(Y, X, 30)` with no group.
   - `test.gbal(G1, Y) = 0`, `test.gbal(G2, Y) = 0`
   - X sees Y at −5 (overpaid)
   - 3 settlement rows: 20 in G1, 5 in G2, 5 with no group
   - X's `delete_settlement` on the no-group row puts X's view of Y back to 0
   - stranger S cannot delete it, raising `not your payment`
   - a direct `insert into settlements` is rejected
-- [ ] **Tests (§16)**:
+- [x] **Tests (§16)**:
   - `delete_group(G1)` succeeds once every net is 0, and removes its expenses and payments
   - `delete_group` raises `settle up first` while anyone has a balance
   - a plain `delete from groups` by a member leaves the row
   - a non-member's `delete_group` raises
-- [ ] **settle_up**: same signature. When `p_group_id` is null, it works out the pairwise debt p_from→p_to per group where both are members: splits plus settlements in that group, CAD-converted, kept only when > 0. It allocates largest-first in one `INSERT … SELECT`, so a later statement-level trigger sees the whole payment at once. Any leftover goes in a no-group row. Keep the `is_settled` tick. Return the first row.
-- [ ] **delete_settlement**: the caller must be `from` or `to`. Delete the row, then clear `is_settled` for that pair if they are no longer square.
-- [ ] **delete_group**: the caller must be a member and every `group_balances` net must be 0. Delete the group's settlements, then the group (the cascades take expenses, members and invites).
-- [ ] **RLS**:
+- [x] **settle_up**: same signature. When `p_group_id` is null, it works out the pairwise debt p_from→p_to per group where both are members: splits plus settlements in that group, CAD-converted, kept only when > 0. It allocates largest-first in one `INSERT … SELECT`, so a later statement-level trigger sees the whole payment at once. Any leftover goes in a no-group row. Keep the `is_settled` tick. Return the first row.
+- [x] **delete_settlement**: the caller must be `from` or `to`. Delete the row, then clear `is_settled` for that pair if they are no longer square.
+- [x] **delete_group**: the caller must be a member and every `group_balances` net must be 0. Delete the group's settlements, then the group (the cascades take expenses, members and invites).
+- [x] **RLS**:
   - drop `settlements_access`; add `settlements_select` (from or to = me)
   - drop `groups_access`; add `groups_select` (creator or member), `groups_insert` (`created_by = auth.uid()`) and `groups_update` (member)
   - no delete policies
-- [ ] Run `sh supabase/tests/run.sh`. It should print ALL OK.
+- [x] Run `sh supabase/tests/run.sh`. It should print ALL OK.
 
 ### Task 3: Undo a payment, delete a group (client)
 
 **Files:** `web/src/{supabase,ui,Tabs,Person,Group,devMock}.ts(x)`.
 
-- [ ] `api.deleteSettlement`, `api.deleteGroup`.
-- [ ] `PaymentSheet`: shows who paid whom, the amount, the date and the group (or "outside groups"). It has a red "Delete payment" button with the confirm copy "Balances go back to how they were before this payment. This can't be undone."
-- [ ] Wire `PaymentSheet` into Activity, Person and Insights payment rows (turn them into buttons), and show the group name in each payment's sub-line.
-- [ ] Group settings: add a "Delete group" button, enabled only when every net is 0, with a confirm sheet. It calls `api.deleteGroup` and then `go('/groups')`.
-- [ ] devMock: handle the `delete_settlement` and `delete_group` RPCs.
-- [ ] Demo check: deleting a payment changes the balance; Delete group is disabled while balances are open.
+- [x] `api.deleteSettlement`, `api.deleteGroup`.
+- [x] `PaymentSheet`: shows who paid whom, the amount, the date and the group (or "outside groups"). It has a red "Delete payment" button with the confirm copy "Balances go back to how they were before this payment. This can't be undone."
+- [x] Wire `PaymentSheet` into Activity, Person and Insights payment rows (turn them into buttons), and show the group name in each payment's sub-line.
+- [x] Group settings: add a "Delete group" button, enabled only when every net is 0, with a confirm sheet. It calls `api.deleteGroup` and then `go('/groups')`.
+- [x] devMock: handle the `delete_settlement` and `delete_group` RPCs.
+- [x] Demo check: deleting a payment changes the balance; Delete group is disabled while balances are open.
 
 ### Task 4: Passwords
 
 **Files:** `web/src/{App,ui,Tabs,devMock}.tsx`.
 
-- [ ] Login (sign-in mode) gets a "Forgot password?" link, which calls `supabase.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' })`. On success: "Check your email for a reset link."
-- [ ] App: `onAuthStateChange` event `PASSWORD_RECOVERY` shows a "Set a new password" screen built from `PasswordForm`, which calls `supabase.auth.updateUser({ password })`.
-- [ ] Profile: a "Change password" card built from `PasswordForm`. Rules: 6+ characters, both boxes match.
-- [ ] devMock: `PUT /auth/v1/user` and `POST /auth/v1/recover`.
+- [x] Login (sign-in mode) gets a "Forgot password?" link, which calls `supabase.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' })`. On success: "Check your email for a reset link."
+- [x] App: `onAuthStateChange` event `PASSWORD_RECOVERY` shows a "Set a new password" screen built from `PasswordForm`, which calls `supabase.auth.updateUser({ password })`.
+- [x] Profile: a "Change password" card built from `PasswordForm`. Rules: 6+ characters, both boxes match.
+- [x] devMock: `PUT /auth/v1/user` and `POST /auth/v1/recover`.
 
 ### Task 5: Ship phase 1
 
-- [ ] All checks pass.
-- [ ] Apply 024 live and repair the migration log.
-- [ ] Verify the live policies and that row counts are unchanged.
-- [ ] Commit and push.
+- [x] All checks pass.
+- [x] Apply 024 live and repair the migration log.
+- [x] Verify the live policies and that row counts are unchanged.
+- [x] Commit and push.
 
 ## Phase 2: staying in sync
 
@@ -168,18 +168,18 @@ SQL: `settle_up` (signature unchanged), `delete_settlement(p_id uuid) returns vo
 
 **Files:** create `025_notifications.sql`; test §17.
 
-- [ ] **Columns**: `notifications.actor_id uuid references users on delete set null`, `notifications.body text`.
-- [ ] **RLS**: own rows only for select, update and delete; no insert policy.
-- [ ] **Helpers**: `short_name(uuid)` (first name, else username, else the part of the email before @) and `money_text(numeric)` (e.g. `$1,234.50`).
-- [ ] **Triggers** (all SECURITY DEFINER; actor = `coalesce(auth.uid(), expenses.created_by)`):
+- [x] **Columns**: `notifications.actor_id uuid references users on delete set null`, `notifications.body text`.
+- [x] **RLS**: own rows only for select, update and delete; no insert policy.
+- [x] **Helpers**: `short_name(uuid)` (first name, else username, else the part of the email before @) and `money_text(numeric)` (e.g. `$1,234.50`).
+- [x] **Triggers** (all SECURITY DEFINER; actor = `coalesce(auth.uid(), expenses.created_by)`):
   - `expense_splits` after insert, per row: type `expense_added` when `expenses.created_at = now()`, otherwise `expense_edited`. Body `Anshul added “Groceries” · your share $20.00`; for the payer, `· you paid $60.00`. Skip the actor.
   - `expenses` before delete, per row: tell participants `X deleted “T”`. Skip when the `chipin.quiet` setting is `on`.
   - `groups` before delete: set `chipin.quiet` on for the transaction and tell the other members `X deleted the group “N”`.
   - `comments` after insert: tell the payer and participants except the author `X commented on “T”: <first 60 chars>`.
   - `settlements` after insert and after delete, per statement with transition tables: one notice per pair to the other party (`X recorded paying you $50.00`, `X marked your $50.00 payment as received`, `X removed a $50.00 payment`).
   - `group_members` after insert: tell the added person `X added you to “N”`, and the other members `Y joined “N”`.
-- [ ] **Realtime**: add `notifications` to `supabase_realtime` if that publication exists.
-- [ ] **Tests (§17)**:
+- [x] **Realtime**: add `notifications` to `supabase_realtime` if that publication exists.
+- [x] **Tests (§17)**:
   - B gets 1 `expense_added` and A gets 0
   - an edit gives B an `expense_edited` and gives A nothing
   - a comment notifies the payer
@@ -192,43 +192,43 @@ SQL: `settle_up` (signature unchanged), `delete_settlement(p_id uuid) returns vo
 
 **Files:** `web/src/{supabase,ui,App,Tabs,devMock}.tsx`.
 
-- [ ] Add `api.notices`, `api.unread` (head count of unread) and `api.markRead`.
-- [ ] `useLoad` reloads on `chipin:refresh` and when the page becomes visible again. `refresh()` dispatches the event.
-- [ ] App: subscribe to `postgres_changes` INSERT on `notifications` filtered to `user_id=eq.<me>` and call `refresh()` (skip in demo mode).
-- [ ] TabBar: an orange dot on Activity while unread > 0. Set `navigator.setAppBadge(n)` / `clearAppBadge()` where supported.
-- [ ] Activity: a "For you" list (latest 20, unread in bold) above the feed. Icon by type. Tapping opens `/e/<reference_id>`, otherwise `/p/<actor_id>`. Once loaded, `markRead()` runs and the dot updates.
+- [x] Add `api.notices`, `api.unread` (head count of unread) and `api.markRead`.
+- [x] `useLoad` reloads on `chipin:refresh` and when the page becomes visible again. `refresh()` dispatches the event.
+- [x] App: subscribe to `postgres_changes` INSERT on `notifications` filtered to `user_id=eq.<me>` and call `refresh()` (skip in demo mode).
+- [x] TabBar: an orange dot on Activity while unread > 0. Set `navigator.setAppBadge(n)` / `clearAppBadge()` where supported.
+- [x] Activity: a "For you" list (latest 20, unread in bold) above the feed. Icon by type. Tapping opens `/e/<reference_id>`, otherwise `/p/<actor_id>`. Once loaded, `markRead()` runs and the dot updates.
 
 ### Task 8: Split with a friend outside any group
 
 **Files:** `web/src/{AddExpense,supabase,devMock}.tsx`.
 
-- [ ] `api.friends(me)`.
-- [ ] In AddExpense, a `NONE = 'none'` chip "👤 No group" sits before "＋ New group". Choosing it lists `api.friends`, with only you ticked.
-- [ ] `groupId: null` is sent when NONE.
-- [ ] Editing or duplicating an expense with no group opens with NONE.
-- [ ] After saving, go to `/p/<other>` when there's one other person, otherwise `/`.
-- [ ] Hint when you have no friends yet: "You haven't split with anyone yet. Make a group and invite them first."
+- [x] `api.friends(me)`.
+- [x] In AddExpense, a `NONE = 'none'` chip "👤 No group" sits before "＋ New group". Choosing it lists `api.friends`, with only you ticked.
+- [x] `groupId: null` is sent when NONE.
+- [x] Editing or duplicating an expense with no group opens with NONE.
+- [x] After saving, go to `/p/<other>` when there's one other person, otherwise `/`.
+- [x] Hint when you have no friends yet: "You haven't split with anyone yet. Make a group and invite them first."
 
 ### Task 9: Migration 026 + repeating expenses
 
 **Files:** create `026_recurring.sql`; test §18; `web/src/{AddExpense,Expense,supabase,devMock}.tsx`.
 
-- [ ] **`next_due(date, text)`**: weekly = +7 days, biweekly = +14, monthly = +1 month, yearly = +1 year, daily = +1.
-- [ ] **`run_recurring()`**: loops until nothing is due.
+- [x] **`next_due(date, text)`**: weekly = +7 days, biweekly = +14, monthly = +1 month, yearly = +1 year, daily = +1.
+- [x] **`run_recurring()`**: loops until nothing is due.
   - For each `is_recurring` expense whose next date ≤ `current_date`, copy the row (same creator, payer, group, amounts, currency, category, `spent_on` = the next date) and its splits.
   - Clear the flag on the old row; the newest copy carries it.
   - Stop the chain (clear the flag) if any participant has left the group.
   - Return the number of copies.
-- [ ] **pg_cron**: when available, schedule job `chipin-recurring` at `10 8 * * *` (just after midnight in Vancouver).
-- [ ] **`set_expense_repeat(p_id, p_interval)`**: '' or null turns repeating off. Allowed callers: the payer, the creator, or a member of the expense's group.
+- [x] **pg_cron**: when available, schedule job `chipin-recurring` at `10 8 * * *` (just after midnight in Vancouver).
+- [x] **`set_expense_repeat(p_id, p_interval)`**: '' or null turns repeating off. Allowed callers: the payer, the creator, or a member of the expense's group.
 - [x] **Expenses RLS**: today any member can rewrite `cad_amount`, which changes everyone's balance. iOS *does* update expenses directly (`ExpenseService.updateExpense`), so the update policy stays and a `keep_expense_money` BEFORE UPDATE trigger resets amounts, payer, group and repeat on direct client writes (only wording sticks; RPCs run as the owner and pass). Direct update/delete of `expense_splits` and `expense_items` is dropped instead (nothing uses it).
-- [ ] **Tests (§18)**:
+- [x] **Tests (§18)**:
   - a monthly expense dated 2 months back yields 2 copies, with the flag only on the newest
   - running again yields 0
   - a copy's splits equal the original's
   - a direct `update expenses` changes nothing
   - an outsider cannot `set_expense_repeat`
-- [ ] **Client**:
+- [x] **Client**:
   - AddExpense: a "Repeats" pill row (Never, Weekly, Monthly, Yearly) feeding `p_is_recurring` / `p_recurrence_interval`; editing calls `api.setRepeat` when it changed
   - Expense page: a "🔁 Repeats monthly · next <date>" line with a Stop button
 
@@ -236,16 +236,16 @@ SQL: `settle_up` (signature unchanged), `delete_settlement(p_id uuid) returns vo
 
 **Files:** `web/src/{ui,Home,Tabs}.tsx`.
 
-- [ ] `useInstall` captures `beforeinstallprompt` at module load. `show` = not running standalone and (an install prompt is available or it's iOS Safari).
-- [ ] Home card "📲 Put ChipIn on your home screen" with a dismiss ✕ (stored as `localStorage.installDismissed`). Tapping it calls `prompt()`, or on iOS opens a sheet: Share ⎋ → Add to Home Screen.
-- [ ] Profile Tools row with the same action.
+- [x] `useInstall` captures `beforeinstallprompt` at module load. `show` = not running standalone and (an install prompt is available or it's iOS Safari).
+- [x] Home card "📲 Put ChipIn on your home screen" with a dismiss ✕ (stored as `localStorage.installDismissed`). Tapping it calls `prompt()`, or on iOS opens a sheet: Share ⎋ → Add to Home Screen.
+- [x] Profile Tools row with the same action.
 
 ### Task 11: Ship phase 2
 
-- [ ] All checks pass.
-- [ ] Apply 025 and 026 live; enable pg_cron.
-- [ ] Verify the triggers, the cron job and the publication.
-- [ ] Commit and push.
+- [x] All checks pass.
+- [x] Apply 025 and 026 live; enable pg_cron.
+- [x] Verify the triggers, the cron job and the publication.
+- [x] Commit and push.
 
 ## Phase 3: bigger pieces
 
@@ -253,82 +253,140 @@ SQL: `settle_up` (signature unchanged), `delete_settlement(p_id uuid) returns vo
 
 **Files:** `027_push.sql`, `supabase/functions/push/{index,webpush}.ts`, `web/src/push.ts`, `web/public/push-sw.js`, `web/vite.config.ts` (`workbox.importScripts: ['push-sw.js']`), `web/src/Tabs.tsx` (Profile toggle), `web/src/supabase.ts` (call `flushPush()` after a mutation that notifies someone).
 
-- [ ] **027**:
+- [x] **027**:
   - `push_subscriptions(endpoint unique, p256dh, auth, user_id)` with RLS for select and delete own
   - `save_push_subscription` deletes any row with that endpoint (any user), then inserts it for me
   - `notifications.pushed_at timestamptz`
-- [ ] **`webpush.ts`**: aes128gcm encryption (RFC 8291) and a VAPID ES256 JWT (RFC 8292), WebCrypto only. A test checks it against the RFC 8291 §5 example: given the RFC's keys and salt, the body must equal the RFC's ciphertext.
-- [ ] **`push` function** (JWT required):
+- [x] **`webpush.ts`**: aes128gcm encryption (RFC 8291) and a VAPID ES256 JWT (RFC 8292), WebCrypto only. A test checks it against the RFC 8291 §5 example: given the RFC's keys and salt, the body must equal the RFC's ciphertext.
+- [x] **`push` function** (JWT required):
   - claim the caller's own notices (`actor_id = caller`, `pushed_at is null`, from the last 10 minutes) by setting `pushed_at`
   - send each one to the recipient's subscriptions
   - delete subscriptions that answer 404 or 410
   - return `{ sent }`
-- [ ] **VAPID keys**: generated locally with Node crypto. The private key goes only into `supabase secrets`; the public key goes into `.env.local` as `VITE_VAPID_PUBLIC_KEY`.
-- [ ] **Profile toggle** "Notifications on this phone". On iOS when not installed, show "Add ChipIn to your Home Screen first."
-- [ ] Known gap: repeating copies made by the nightly job only show in the app (there's no signed-in caller to flush them).
+- [x] **VAPID keys**: generated locally with Node crypto. The private key goes only into `supabase secrets`; the public key goes into `.env.local` as `VITE_VAPID_PUBLIC_KEY`.
+- [x] **Profile toggle** "Notifications on this phone". On iOS when not installed, show "Add ChipIn to your Home Screen first."
+- [x] Known gap: repeating copies made by the nightly job only show in the app (there's no signed-in caller to flush them).
 
 ### Task 13: Receipt photos
 
-- [ ] **028**:
+- [x] **028**:
   - private bucket `receipts`; object path `<expense_id>/receipt.jpg`
   - select, insert and delete allowed only when the expense is visible to the caller
   - `set_expense_receipt(p_id, p_path)`: path must start with `<p_id>/`; same callers as `set_expense_repeat`
-- [ ] **Client**:
+- [x] **Client**:
   - a scanned receipt uploads after save
   - Expense page: "📎 Add receipt photo" / show photo (signed URL) / remove
-- [ ] **Test**: `set_expense_receipt` rejects another expense's path and an outsider.
+- [x] **Test**: `set_expense_receipt` rejects another expense's path and an outsider.
 
 ### Task 14: Other currencies
 
-- [ ] **029**: `update_expense` gains `p_currency`, `p_cad_amount`. Same rules as `create_expense`: a non-CAD currency needs `p_cad_amount`. The old 8-argument version is dropped.
-- [ ] **Tests**: editing a USD expense keeps USD, and balances use the CAD amount.
-- [ ] **Client**:
+- [x] **029**: `update_expense` gains `p_currency`, `p_cad_amount`. Same rules as `create_expense`: a non-CAD currency needs `p_cad_amount`. The old 8-argument version is dropped.
+- [x] **Tests**: editing a USD expense keeps USD, and balances use the CAD amount.
+- [x] **Client**:
   - AddExpense: a currency select (CAD, USD, EUR, GBP, INR, MXN, JPY, AUD, CHF, CNY). The rate is fetched from `api.frankfurter.app` and can be edited.
   - shares are shown in that currency, and the save sends `cadCents`
   - `allSplits` and `myShares` return CAD cents (via `expenses(total_amount,cad_amount)`)
   - the expense page shows splits in the original currency
-- [ ] **Unit tests**: `formatMoney`, `toCadCents`.
+- [x] **Unit tests**: `formatMoney`, `toCadCents`.
 
 ### Task 15: Delete my account
 
-- [ ] **030 `prepare_account_deletion()`**:
+- [x] **030 `prepare_account_deletion()`**:
   - every balance must be 0
   - leave all groups, deleting groups where I'm the only member
   - anonymise the users row (name 'Deleted user'; username, Interac and avatar cleared; email `<id>@deleted.invalid`)
   - delete my subscriptions, templates and notifications
-- [ ] **`delete-account` function**: calls the RPC as the user, then `auth.admin.deleteUser(id, true)` (soft delete, which keeps foreign keys valid).
-- [ ] **Profile**: a "Delete my account" button with a confirm sheet, then sign out.
+- [x] **`delete-account` function**: calls the RPC as the user, then `auth.admin.deleteUser(id, true)` (soft delete, which keeps foreign keys valid).
+- [x] **Profile**: a "Delete my account" button with a confirm sheet, then sign out.
 
 ### Task 16: Guests
 
-- [ ] **030**: `users.is_guest boolean default false`.
-- [ ] **`claim_guest(p_invite, p_guest)`**:
+- [x] **030**: `users.is_guest boolean default false`.
+- [x] **`claim_guest(p_invite, p_guest)`**:
   - the invite must be valid, the guest must be a guest member of that group, and the caller must be a member
   - move every reference from the guest to the caller (expenses paid_by/created_by, splits with same-expense merge, items, settlements, comments, reactions, group_members)
   - delete the guest's users row
   - return the group id
-- [ ] **`guest` function**:
+- [x] **`guest` function**:
   - the caller must be a group member
   - create an auth user `guest-<uuid>@guest.invalid` (confirmed, no password, name from the request)
   - set `is_guest`, add them to the group
-- [ ] **Group screen**: "Add someone without the app" (name), with a "guest" tag in lists.
-- [ ] **Join screen**: when the group has guests, ask "Are you one of these people?", then claim or skip.
-- [ ] **Tests**: claiming moves the balances and merges duplicate splits; claiming a non-guest or with a bad invite raises.
+- [x] **Group screen**: "Add someone without the app" (name), with a "guest" tag in lists.
+- [x] **Join screen**: when the group has guests, ask "Are you one of these people?", then claim or skip.
+- [x] **Tests**: claiming moves the balances and merges duplicate splits; claiming a non-guest or with a bad invite raises.
 
 ### Task 17: Keep-alive (deploy-ready)
 
-- [ ] `web/api/keepalive.ts` GETs `<SUPABASE_URL>/rest/v1/groups?select=id&limit=1` with the anon key from env.
-- [ ] `vercel.json`: `crons` at `0 12 * * *`, and the SPA rewrite excludes `/api/`.
-- [ ] Not deployed: deploying needs Deepak.
+- [x] `web/api/keepalive.ts` GETs `<SUPABASE_URL>/rest/v1/groups?select=id&limit=1` with the anon key from env.
+- [x] `vercel.json`: `crons` at `0 12 * * *`, and the SPA rewrite excludes `/api/`.
+- [x] Not deployed: deploying needs Deepak.
 
 ### Task 18: Ship phase 3
 
-- [ ] All checks pass.
-- [ ] Apply 027–030; set the VAPID secrets; deploy `push`, `delete-account` and `guest`; verify each.
-- [ ] Commit and push.
+- [x] All checks pass.
+- [x] Apply 027–030; set the VAPID secrets; deploy `push`, `delete-account` and `guest`; verify each.
+- [x] Commit and push.
 
 ### Task 19: Independent review and wrap-up
 
 - [ ] A fresh reviewer reads the whole branch diff, especially the RLS and SECURITY DEFINER functions.
 - [ ] Fix what holds up, re-run every check, push.
 - [ ] Update the vault daily note, Active Priorities and memory.
+
+## Phase 4: feels like an app (asked 2026-12-08: "do it all", MDN PWA guide + whatpwacando.today)
+
+Picked from those two sites because they fit a bill-splitter used mostly on iPhone, some Android (Pixel): app shortcuts, share target, launch handler, badging, notifications, offline, persistent storage, vibration (Android only), contact picker (Android only), view transitions (already in). Skipped: geolocation, Bluetooth/NFC/USB, wake lock, file and protocol handling, background fetch, periodic sync, payment request (nothing to buy), passkeys (needs the deployed domain set in Supabase first, so it waits for the deploy). Lazy-loading screens skipped: the whole app is about 155 KB of JS gzipped and precached by the service worker, so splitting saves under 30 ms of parsing. Revisit past ~300 KB.
+
+### Task 20: Alerts arrive without anyone's app open (031)
+
+- [ ] **031**: install `pg_net` where available. `poke_push()` AFTER INSERT ON notifications, per statement, at most once per transaction (`chipin.poked`): `net.http_post` to `<project_url>/functions/v1/push` with header `x-push-key`, both read from Vault (`project_url`, `push_hook_key`). Any failure is swallowed so a money write never fails because of alerts. A no-op where `net` or `vault` is missing (local runner).
+- [ ] **031**: `users.push_mute text[] not null default '{}'`, values among `expenses`, `payments`, `comments`, `groups`. Own row only (existing `users_modify` policy).
+- [ ] **push function**: only the `x-push-key` header (secret `PUSH_HOOK_KEY`) may call it. Skip a notice when its kind is in the recipient's `push_mute`. Payload carries `badge` = the recipient's unread count; the service worker sets the home-screen badge from it.
+- [ ] **Client**: drop `flush`/`told` (the database pokes now).
+- [ ] **Live**: apply 031, put both Vault secrets and `PUSH_HOOK_KEY` in place without printing them, deploy push, then check one direct `net.http_post` returns 200 `{"sent":0}` and a call without the key returns 401.
+- [ ] **Test §24**: 031 runs on the local runner; a user can set their own `push_mute` and not someone else's.
+
+### Task 21: Install, shortcuts, Android steps
+
+- [ ] Manifest: `id`, `scope`, `lang`, `orientation: portrait`, `categories: [finance]`, `launch_handler.client_mode: [navigate-existing, auto]`, `shortcuts` (Add expense `/add`, Activity, Groups).
+- [ ] `useInstall` → `{ show, how: 'ios' | 'android' | null, prompt }`. `InstallSheet({ how })` replaces `IosInstallSheet`. Android without the browser prompt: "Tap ⋮ at the top right of Chrome, then Add to home screen (or Install app), then Install."
+- [ ] Blocked alerts help per platform (iPhone Settings → Notifications → ChipIn; Android Chrome ⋮ → Settings → Site settings → Notifications, or long-press the app icon → App info → Notifications).
+- [ ] `navigator.storage.persist()` once signed in. `<link rel="preconnect">` to the Supabase URL in `index.html`.
+
+### Task 22: Pop-ups, badge, haptics
+
+- [ ] `toast(text, { url?, icon? })` + `<Toasts/>` in App: top of screen, slides in, 4 s, tap opens `url` or dismisses.
+- [ ] A realtime notice shows a toast with its body (icon by type, tap opens it), unless alerts are on for this device (the phone shows those itself).
+- [ ] Toasts after: expense saved/changed/deleted, payment recorded/deleted, invite link copied, guest added, member removed. Group "Remove" uses a confirm sheet instead of `confirm()`/`alert()`.
+- [ ] `buzz()` = `navigator.vibrate(12)` where it exists (Android); on toasts and saves.
+- [ ] One `noticeUrl(n)` shared by Activity, toasts and the push function's copy (`urlFor`).
+
+### Task 23: Loading, errors, offline
+
+- [ ] `<Skeleton rows/>` (shimmer) replaces every "Loading…".
+- [ ] `<Oops error retry/>`: "Couldn't load this" + a Try again button; offline errors read "No connection. Check your internet and try again."
+- [ ] Offline banner while `navigator.onLine` is false: "Offline · showing what was saved".
+
+### Task 24: Offline copy of recent data
+
+- [ ] Workbox `runtimeCaching`: GET `/rest/v1/*` NetworkFirst (`api`, 4 s timeout, 300 entries, 7 days); public storage (avatars) CacheFirst (`img`, 60 entries).
+- [ ] `get_balances` and `group_balances` (both STABLE) called with `{ get: true }` so they cache too.
+- [ ] Clear the `api` cache whenever the signed-in user changes or signs out.
+
+### Task 25: Profile: photo, default currency, which alerts
+
+- [ ] Photo: JPEG 512 px to `avatars/<me>/avatar.jpg` (public bucket, policies 015–017, same path as iOS), `users.avatar_url` = public URL + `?v=<time>`. Remove photo too. `delete-account` also deletes the file.
+- [ ] `<Avatar user size/>`: the photo, else initials on violet. Used in Profile, Home people rail, Person, Group balances and the Add expense people list.
+- [ ] Default currency (this device, `localStorage.currency`): preselected for new expenses, today's rate fetched on open.
+- [ ] Alert kinds (when alerts are on): Expenses, Payments, Comments, Groups → `users.push_mute`.
+
+### Task 26: Share a receipt into ChipIn (Android), contacts
+
+- [ ] Manifest `share_target` POST multipart `receipt` (image/*) to `/share-receipt`. `push-sw.js` fetch handler stores the file in cache `share` and redirects 303 to `/add?shared=1`, which takes it and runs the scan.
+- [ ] Group "Add by name": a "From contacts" button where `navigator.contacts` exists (Android Chrome); each picked name becomes a guest.
+
+### Task 27: Ship phase 4
+
+- [ ] Fix what the Task 19 review found that holds up.
+- [ ] All checks pass; demo check at 390×844 and a `vite preview` build check for the service worker (offline reload, share target).
+- [ ] Commit and push after each task.
