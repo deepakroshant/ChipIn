@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { supabase, api } from './supabase'
+import { supabase, api, displayName, type AppUser } from './supabase'
 import { syncPush } from './push'
 import { PasswordForm, TabBar, go, refresh, useLocation } from './ui'
 import Home from './Home'
@@ -159,14 +159,37 @@ function Login() {
   )
 }
 
+/** An invite link: join, then "Are you one of these people?" when the group has guests (030). */
 function Join({ inviteId }: { inviteId: string }) {
   const [error, setError] = useState('')
+  const [ask, setAsk] = useState<{ gid: string; guests: AppUser[] } | null>(null)
   useEffect(() => {
-    api.join(inviteId).then(gid => go(`/g/${gid}`, true)).catch((e: Error) => setError(e.message))
+    api.join(inviteId).then(async gid => {
+      const guests = (await api.members(gid)).filter(u => u.is_guest)
+      if (guests.length) setAsk({ gid, guests }); else go(`/g/${gid}`, true)
+    }).catch((e: Error) => setError(e.message))
   }, [inviteId])
-  return (
+  const claim = (guest: string) => api.claimGuest(inviteId, guest).then(gid => go(`/g/${gid}`, true), (e: Error) => setError(e.message))
+  if (!ask) return (
     <main className="app center">
       {error ? <><p className="error">{error}</p><button className="btn" onClick={() => go('/', true)}>Go home</button></> : <p className="muted">Joining group…</p>}
+    </main>
+  )
+  return (
+    <main className="app">
+      <header className="top"><h1>Are you one of these people?</h1></header>
+      <p className="muted">They were added before they had ChipIn. Pick yourself and their expenses and payments become yours.</p>
+      <ul className="list">
+        {ask.guests.map(u => (
+          <li key={u.id}>
+            <button className="row" onClick={() => claim(u.id)}>
+              <span className="main"><span className="title">{displayName(u)}</span></span><span className="btn small">That's me</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn ghost block" onClick={() => go(`/g/${ask.gid}`, true)}>No, I'm new here</button>
     </main>
   )
 }

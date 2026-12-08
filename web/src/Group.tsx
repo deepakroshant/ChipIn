@@ -194,7 +194,7 @@ function Balances({ me, groupId, members, nets, name, onSettle, onChanged }: {
         return (
           <div key={m.id} className="bar-row">
             <div className="who">
-              <span>{name(m.id)}{c === 0 && m.id !== me && (
+              <span>{name(m.id)}{m.is_guest && <span className="tag">guest</span>}{c === 0 && m.id !== me && (
                 <button className="link-btn muted" onClick={() => confirm(`Remove ${displayName(m)} from this group?`) &&
                   api.removeMember(groupId, m.id).then(onChanged, (e: Error) => alert(e.message))}>Remove</button>)}</span>
               <span className={`num ${c > 0 ? 'pos' : c < 0 ? 'neg' : 'muted'}`}>{formatCAD(c)}</span>
@@ -225,6 +225,8 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<AppUser[]>([])
   const [msg, setMsg] = useState('')
+  const [guest, setGuest] = useState('')
+  const [adding, setAdding] = useState(false)
 
   async function search(e: React.FormEvent) {
     e.preventDefault()
@@ -233,6 +235,12 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
   }
   async function add(u: AppUser) {
     try { await api.addMember(groupId, u.id); setResults([]); setQuery(''); onChanged() } catch (err) { setMsg((err as Error).message) }
+  }
+  async function addGuest(e: React.FormEvent) {
+    e.preventDefault()
+    setMsg(''); setAdding(true)
+    try { await api.addGuest(groupId, guest.trim()); setGuest(''); onChanged() } catch (err) { setMsg((err as Error).message) }
+    setAdding(false)
   }
   async function invite() {
     try {
@@ -251,6 +259,12 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
           onChange={e => setQuery(e.target.value)} aria-label="Search people" />
         <button className="btn ghost" disabled={query.trim().length < 2}>Find</button>
       </form>
+      <form onSubmit={addGuest} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+        <input className="input" placeholder="Or add by name (no app yet)" maxLength={40} value={guest}
+          onChange={e => setGuest(e.target.value)} aria-label="Name of someone without the app" />
+        <button className="btn ghost" disabled={!guest.trim() || adding}>{adding ? '…' : 'Add'}</button>
+      </form>
+      <p className="muted small" style={{ margin: '6px 4px 0' }}>Split with them now. When they join with your invite link, they pick their name and it all becomes theirs.</p>
       {msg && <p className="muted small">{msg}</p>}
       <ul className="list">
         {results.map(u => (

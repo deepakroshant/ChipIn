@@ -149,6 +149,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / .6); animation: fade .2s ease-o
 .card { background: var(--card); border-radius: var(--card-radius); }
 .link-btn { background: none; border: 0; color: var(--accent); font-weight: 600; font-size: 13px; cursor: pointer; padding: 6px 4px; }
 .link-btn.muted { color: var(--text-2); font-weight: 500; }
+.tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: 1px; color: var(--violet); background: color-mix(in srgb, var(--violet) 16%, transparent); }
 
 /* Home (HomeView.swift) */
 .glow-top::before { content: ""; position: fixed; top: -120px; right: -80px; width: 320px; height: 320px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--pos) 14%, transparent), transparent 70%); pointer-events: none; z-index: -1; }

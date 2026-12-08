@@ -310,6 +310,7 @@ export function Profile({ me }: { me: string }) {
   const [pwDone, setPwDone] = useState(false)
   const install = useInstall()
   const [howTo, setHowTo] = useState(false)
+  const [bye, setBye] = useState(false)
 
   async function save(field: 'name' | 'username' | 'interac_contact', raw: string) {
     const value = field === 'username' ? raw.toLowerCase().replace(/[^a-z0-9_]/g, '') : raw.trim()
@@ -380,9 +381,37 @@ export function Profile({ me }: { me: string }) {
         {howTo && <IosInstallSheet onClose={() => setHowTo(false)} />}
 
         <button className="btn ghost block" style={{ marginTop: 24, color: 'var(--neg)' }} onClick={async () => { await disablePush().catch(() => {}); go('/', true); supabase.auth.signOut() }}>Sign out</button>
+        <button className="link-btn muted" style={{ display: 'block', margin: '12px auto 0' }} onClick={() => setBye(true)}>Delete my account</button>
+        {bye && <DeleteAccount onClose={() => setBye(false)} />}
         <p className="muted small" style={{ textAlign: "center" }}>ChipIn for web</p>
       </>}
     </main>
+  )
+}
+
+/** Delete my account (030): only once I'm square with everyone. The others keep our history as "Deleted user". */
+function DeleteAccount({ onClose }: { onClose: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function run() {
+    setBusy(true); setError('')
+    try {
+      await api.deleteAccount()
+      await disablePush().catch(() => {})
+      go('/', true)
+      await supabase.auth.signOut()
+    } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
+  return (
+    <Sheet onClose={onClose}>
+      <h2 style={{ margin: '0 0 6px' }}>Delete your account?</h2>
+      <p className="muted" style={{ marginTop: 0 }}>You leave all your groups, and your name, username and Interac contact are wiped. Expenses you shared stay with the others, shown as “Deleted user”. You need to be settled up with everyone first. This can't be undone.</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="stack">
+        <button className="btn block danger-fill" disabled={busy} onClick={run}>{busy ? 'Deleting…' : 'Delete my account'}</button>
+        <button className="btn ghost block" onClick={onClose}>Cancel</button>
+      </div>
+    </Sheet>
   )
 }
 

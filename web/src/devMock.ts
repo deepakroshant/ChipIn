@@ -2,13 +2,13 @@
 // without a login or the live database. Never bundled in production (gated by import.meta.env.DEV).
 // ponytail: answers only the queries this app makes; add a case when a new query shows up as "unmocked".
 
-import type { Expense } from './supabase'
+import type { AppUser, Expense } from './supabase'
 
 const ME = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const ROOMIE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const MIHIR = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 const G = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
-const users = [
+const users: AppUser[] = [
   { id: ME, name: 'Deepak', username: 'deepak', email: 'me@example.com', interac_contact: null },
   { id: ROOMIE, name: 'Anshul', username: 'anshul', email: 'anshul@example.com', interac_contact: 'anshul@example.com' },
   { id: MIHIR, name: 'Mihir', username: 'mihir', email: 'mihir@example.com', interac_contact: null },
@@ -62,6 +62,14 @@ export function installDevMock(supabaseUrl: string) {
     if (path === '/functions/v1/parse-receipt') return json({ merchant: 'Pizzeria Libretto', subtotal: 52, tax: 6.76, tip: 8, total: 66.76,
       items: [{ name: 'Margherita', price: 19 }, { name: 'Diavola', price: 21 }, { name: 'Caesar salad', price: 12 }] })
     if (path === '/functions/v1/push') return json({ sent: 0 })
+    if (path === '/functions/v1/guest') {
+      const u = { id: crypto.randomUUID(), name: body.name, username: null, email: 'guest@guest.invalid', interac_contact: null, is_guest: true }
+      users.push(u)
+      return json(u)
+    }
+    if (path === '/functions/v1/delete-account') return json({ error: 'settle up first: you still owe or are owed money' }, 400) // the demo me isn't square
+    if (path === 'rpc/join_group') return json(G)
+    if (path === 'rpc/claim_guest') { users.splice(users.findIndex(u => u.id === body.p_guest), 1); return json(G) }
     if (path.startsWith('/storage/v1/object/sign/')) return json({ signedURL: '/object/sign/receipt.jpg?token=mock' })
     if (path.startsWith('/storage/v1/object/')) return json(init?.method === 'DELETE' ? [] : { Key: path })
     if (path === 'rpc/set_expense_receipt') { Object.assign(expenses.find(e => e.id === body.p_id) ?? {}, { receipt_url: body.p_path }); return json(null) }

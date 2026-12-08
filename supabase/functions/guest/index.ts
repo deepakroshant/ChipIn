@@ -1,0 +1,35 @@
+// Adds someone who doesn't have ChipIn yet to a group (030): a login nobody can use (no password, an
+// address that can't get mail), under the name the member typed. They claim it when they join (claim_guest).
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const env = (k: string) => Deno.env.get(k) ?? ''
+const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } })
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' }
+const fail = (error: string, status: number) => Response.json({ error }, { status, headers: cors })
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  const jwt = req.headers.get('Authorization')?.replace(/^Bearer /, '') ?? ''
+  const { data } = await admin.auth.getUser(jwt)
+  if (!data.user) return fail('sign in required', 401)
+  const { groupId, name } = await req.json().catch(() => ({}))
+  const clean = typeof name === 'string' ? name.trim().slice(0, 40) : ''
+  if (!clean || typeof groupId !== 'string') return fail('Type their name.', 400)
+
+  const { data: made, error } = await admin.auth.admin.createUser({
+    email: `guest-${crypto.randomUUID()}@guest.invalid`, email_confirm: true, user_metadata: { name: clean },
+  })
+  if (error || !made.user) return fail("Couldn't add them. Try again.", 500)
+  const id = made.user.id
+  // Added as the caller: the group's insert rule checks they're a member, and the notices say who added whom.
+  const asCaller = createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'),
+    { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } })
+  const { data: guest } = await admin.from('users').update({ is_guest: true }).eq('id', id)
+    .select('id,name,username,email,interac_contact,is_guest').single()
+  const { error: joined } = await asCaller.from('group_members').insert({ group_id: groupId, user_id: id, role: 'member' })
+  if (!guest || joined) {
+    await admin.auth.admin.deleteUser(id)  // nothing points at it yet
+    return fail(joined ? 'You can only add people to your own groups.' : "Couldn't add them. Try again.", joined ? 403 : 500)
+  }
+  return Response.json(guest, { headers: cors })
+})

@@ -3,7 +3,7 @@ import { fromCents, type Cents } from './money'
 
 export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
 
-export type AppUser = { id: string; name: string; username: string | null; email: string; interac_contact: string | null }
+export type AppUser = { id: string; name: string; username: string | null; email: string; interac_contact: string | null; is_guest?: boolean }
 export type Group = { id: string; name: string; emoji: string; colour: string; created_by: string; budget?: number | null }
 export type Expense = {
   id: string; group_id: string | null; paid_by: string; title: string
@@ -27,7 +27,7 @@ export type Notice = { id: string; type: string; reference_id: string | null; ac
 export type Settlement = { id: string; from_user_id: string; to_user_id: string; amount: number; group_id: string | null; method: string; settled_at: string }
 type Net = { user_id: string; net: number }
 
-const USER_COLS = 'id,name,username,email,interac_contact'
+const USER_COLS = 'id,name,username,email,interac_contact,is_guest'
 export const toCentsN = (n: number): Cents => Math.round(n * 100)
 /** A share in CAD cents: shares are stored in the expense's currency (owed × cad_amount / total_amount). */
 type Totals = { total_amount: number; cad_amount: number } | null
@@ -47,6 +47,13 @@ export function displayName(u?: AppUser): string {
 async function q<T>(p: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await p
   if (error) throw new Error(error.message)
+  return data as T
+}
+
+/** An Edge Function call. A function answers errors as { error }; that text becomes the thrown Error. */
+async function fn<T>(name: string, body?: object): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(name, body && { body })
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? 'Something went wrong. Try again.')
   return data as T
 }
 
@@ -109,6 +116,12 @@ export const api = {
   invite: async (groupId: string, me: string) =>
     (await q<{ id: string }>(supabase.from('group_invites').insert({ group_id: groupId, created_by: me }).select('id').single())).id,
   join: (invite: string) => told(q<string>(supabase.rpc('join_group', { p_invite: invite }))),
+  /** Someone without the app yet, added to a group by name (030, guest function). */
+  addGuest: (groupId: string, name: string) => told(fn<AppUser>('guest', { groupId, name })),
+  /** "That's me": a guest of the group I just joined by invite becomes me (030). Returns the group id. */
+  claimGuest: (invite: string, guest: string) => q<string>(supabase.rpc('claim_guest', { p_invite: invite, p_guest: guest })),
+  /** Only once square with everyone (030): leaves my groups, wipes my profile, removes the login. */
+  deleteAccount: () => fn<{ deleted: boolean }>('delete-account'),
 
   /** + = that person owes me (CAD cents) */
   balances: async () => toMap(await q<Net[]>(supabase.rpc('get_balances'))),

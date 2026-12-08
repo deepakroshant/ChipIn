@@ -438,5 +438,109 @@ select (public.update_expense(:'motel', 'Motel', 150, :U, jsonb_build_array(
 select test.eq('cad edit: the CAD value is the amount', (select cad_amount from public.expenses where id = :'motel' and currency = 'CAD'), 150);
 select test.eq('cad edit: balance', test.bal(:V), 75);
 
+
+-- 22. delete my account (030): only once square everywhere; leave groups, wipe the profile, keep the history
+reset role;
+insert into auth.users (id, email) values
+  ('99999999-0000-0000-0000-000000000007', 'w@test.dev'),
+  ('99999999-0000-0000-0000-000000000008', 'z@test.dev');
+insert into public.groups (id, name, created_by) values
+  ('99999999-0000-0000-0000-0000000000a7', 'Book club', '99999999-0000-0000-0000-000000000007'),
+  ('99999999-0000-0000-0000-0000000000a8', 'Solo', '99999999-0000-0000-0000-000000000007');
+insert into public.group_members (group_id, user_id) values
+  ('99999999-0000-0000-0000-0000000000a7', '99999999-0000-0000-0000-000000000007'),
+  ('99999999-0000-0000-0000-0000000000a7', '99999999-0000-0000-0000-000000000008'),
+  ('99999999-0000-0000-0000-0000000000a8', '99999999-0000-0000-0000-000000000007');
+set role authenticated;
+\set W '''99999999-0000-0000-0000-000000000007'''
+\set Z '''99999999-0000-0000-0000-000000000008'''
+\set G7 '''99999999-0000-0000-0000-0000000000a7'''
+\set G8 '''99999999-0000-0000-0000-0000000000a8'''
+select test.login(:W);
+select public.create_expense('Books', 20, :W, jsonb_build_array(
+  jsonb_build_object('user_id', :W, 'amount', 10), jsonb_build_object('user_id', :Z, 'amount', 10)), :G7) is not null as created;
+select test.raises('delete account: not while someone owes you', 'select public.prepare_account_deletion()');
+select test.login(:Z);
+select public.create_expense('Lunch', 20, :Z, jsonb_build_array(
+  jsonb_build_object('user_id', :W, 'amount', 10), jsonb_build_object('user_id', :Z, 'amount', 10))) is not null as created;
+select test.login(:W);
+select test.eq('delete account: square overall', test.bal(:Z), 0);
+select test.raises('delete account: not while a group is off (owed in one, owing outside)', 'select public.prepare_account_deletion()');
+select test.login(:Z);
+select public.settle_up(:Z, :W, 10, :G7) is not null as settled;
+select test.login(:W);
+select public.settle_up(:W, :Z, 10) is not null as settled;
+select public.save_push_subscription('https://fcm.googleapis.com/fcm/send/phone-w', 'k', 'a') as saved;
+insert into public.expense_templates (user_id, name, title) values (:W, 'Books', 'Books');
+select public.prepare_account_deletion() as prepared;
+reset role;
+select test.eq('delete account: left every group', (select count(*) from public.group_members where user_id = :W), 0);
+select test.eq('delete account: a group only they were in goes', (select count(*) from public.groups where id = :G8), 0);
+select test.eq('delete account: shared groups stay', (select count(*) from public.group_members where group_id = :G7), 1);
+select test.eq('delete account: profile wiped', (select count(*) from public.users
+  where id = :W and name = 'Deleted user' and username is null and email = :W || '@deleted.invalid'), 1);
+select test.eq('delete account: alerts, templates and notices gone', (select count(*) from public.push_subscriptions where user_id = :W)
+  + (select count(*) from public.expense_templates where user_id = :W) + (select count(*) from public.notifications where user_id = :W), 0);
+set role authenticated;
+select test.login(:Z);
+select test.eq('delete account: the others keep the history', (select count(*) from public.expenses where title in ('Books', 'Lunch')), 2);
+select test.eq('delete account: still square', test.bal(:W), 0);
+select test.eq('delete account: nobody finds them', (select count(*) from public.search_users('deleted')), 0);
+
+
+-- 23. guests (030): someone who joins by invite can say "that's me" and take over a guest's expenses
+reset role;
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('99999999-0000-0000-0000-000000000009', 'h@test.dev', '{}'),
+  ('99999999-0000-0000-0000-00000000000a', 'n@test.dev', '{}'),
+  ('99999999-0000-0000-0000-00000000000b', 'guest-1@guest.invalid', '{"name": "Sam"}'),
+  ('99999999-0000-0000-0000-00000000000c', 'guest-2@guest.invalid', '{"name": "Pat"}');
+update public.users set is_guest = true where email like 'guest-%';  -- what the guest function does
+insert into public.groups (id, name, created_by) values
+  ('99999999-0000-0000-0000-0000000000a9', 'Cabin', '99999999-0000-0000-0000-000000000009');
+insert into public.group_members (group_id, user_id, joined_at) values
+  ('99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-000000000009', now() - interval '1 week'),
+  ('99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-00000000000b', now()),
+  ('99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-00000000000c', now());
+insert into public.group_invites (id, group_id, created_by) values
+  ('33333333-3333-3333-3333-333333333333', '99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-000000000009');
+set role authenticated;
+\set H '''99999999-0000-0000-0000-000000000009'''
+\set N '''99999999-0000-0000-0000-00000000000a'''
+\set SAM '''99999999-0000-0000-0000-00000000000b'''
+\set PAT '''99999999-0000-0000-0000-00000000000c'''
+\set G9 '''99999999-0000-0000-0000-0000000000a9'''
+\set I3 '''33333333-3333-3333-3333-333333333333'''
+select test.login(:H);
+select public.create_expense('Cabin', 300, :H, jsonb_build_array(
+  jsonb_build_object('user_id', :H, 'amount', 150), jsonb_build_object('user_id', :SAM, 'amount', 150)), :G9) is not null as created;
+select public.create_expense('Gas', 60, :SAM, jsonb_build_array(
+  jsonb_build_object('user_id', :H, 'amount', 30), jsonb_build_object('user_id', :SAM, 'amount', 30)), :G9) is not null as created;
+select public.settle_up(:SAM, :H, 20, :G9) is not null as settled;
+select test.eq('guest: Sam owes 150 - 30 - 20', test.bal(:SAM), 100);
+select test.raises('claim: not by a long-time member', format('select public.claim_guest(%L, %L)', :I3, :PAT));
+select test.login(:N);
+select test.eq('guest: not in search', (select count(*) from public.search_users('pat')), 0);
+select public.join_group(:I3) = :G9 as joined;
+select public.settle_up(:N, :SAM, 5) is not null as settled;  -- becomes a payment to themselves
+select test.login(:H);
+select public.create_expense('Wood', 30, :H, jsonb_build_array(
+  jsonb_build_object('user_id', :H, 'amount', 10), jsonb_build_object('user_id', :SAM, 'amount', 10),
+  jsonb_build_object('user_id', :N, 'amount', 10)), :G9) is not null as created;
+select test.login(:N);
+select test.raises('claim: needs a working invite', format('select public.claim_guest(%L, %L)', '44444444-4444-4444-4444-444444444444', :SAM));
+select test.raises('claim: only a guest', format('select public.claim_guest(%L, %L)', :I3, :H));
+select public.claim_guest(:I3, :SAM) = :G9 as claimed;
+select test.login(:H);
+select test.eq('claim: Sam''s debt is now N''s, plus N''s own share', test.bal(:N), 120);
+select test.eq('claim: the group agrees', test.gbal(:G9, :N), -120);
+select id as wood from public.expenses where title = 'Wood' \gset
+select test.eq('claim: one share each when both were in it', (select count(*) from public.expense_splits where expense_id = :'wood'), 2);
+select test.eq('claim: those shares add up', (select owed_amount from public.expense_splits where expense_id = :'wood' and user_id = :N), 20);
+select test.eq('claim: Sam has left the group, Pat stays', (select count(*) from public.group_members where group_id = :G9), 3);
+reset role;
+select test.eq('claim: Sam is gone entirely', (select count(*) from public.users where id = :SAM) + (select count(*) from auth.users where id = :SAM), 0);
+select test.eq('claim: no payment to themselves left', (select count(*) from public.settlements where from_user_id = to_user_id), 0);
+
 reset role;
 \echo 'money tests: all passed'

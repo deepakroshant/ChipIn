@@ -9,3 +9,9 @@ verify_jwt = false
 # push and the account functions check the caller themselves the same way.
 [functions.push]
 verify_jwt = false
+
+[functions.delete-account]
+verify_jwt = false
+
+[functions.guest]
+verify_jwt = false
