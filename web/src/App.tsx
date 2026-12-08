@@ -31,7 +31,13 @@ function Screens() {
   const [resetting, setResetting] = useState(RESET_LINK)
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((e, s) => { setSession(s); if (e === 'PASSWORD_RECOVERY') setResetting(true) })
+    const { data } = supabase.auth.onAuthStateChange((e, s) => {
+      setSession(s)
+      if (e === 'PASSWORD_RECOVERY') setResetting(true)
+      // The offline copy (service worker cache 'api') belongs to whoever was signed in: drop it when that changes.
+      const who = s?.user.id ?? ''
+      if (localStorage.getItem('cacheOwner') !== who) { window.caches?.delete('api').catch(() => {}); localStorage.setItem('cacheOwner', who) }
+    })
     return () => data.subscription.unsubscribe()
   }, [])
   // A new notice for me (025) → every open screen reloads, the Activity dot updates, and it pops up.

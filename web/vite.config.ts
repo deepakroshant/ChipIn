@@ -7,7 +7,24 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      workbox: { importScripts: ['push-sw.js'] },  // lock-screen alerts (027)
+      workbox: {
+        importScripts: ['push-sw.js'],  // lock-screen alerts (027, 031)
+        runtimeCaching: [
+          // Offline copy of what you last saw: fresh from the network when it answers within 4 s, else the saved copy.
+          // ponytail: URL-keyed, so App.tsx drops it whenever a different person signs in on this phone.
+          {
+            urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/rest/v1/'),
+            handler: 'NetworkFirst',
+            options: { cacheName: 'api', networkTimeoutSeconds: 4, expiration: { maxEntries: 300, maxAgeSeconds: 7 * 86400 }, cacheableResponse: { statuses: [200] } },
+          },
+          // Profile photos (public bucket). A new photo gets a new URL (?v=), so a saved copy is never stale.
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/storage/v1/object/public/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'img', expiration: { maxEntries: 60, maxAgeSeconds: 30 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
+          },
+        ],
+      },
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
         id: '/',

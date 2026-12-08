@@ -120,9 +120,9 @@ export const api = {
   deleteAccount: () => fn<{ deleted: boolean }>('delete-account'),
 
   /** + = that person owes me (CAD cents) */
-  balances: async () => toMap(await q<Net[]>(supabase.rpc('get_balances'))),
+  balances: async () => toMap(await q<Net[]>(supabase.rpc('get_balances', {}, { get: true }))), // GET: kept for offline (sw)
   /** + = member is owed within the group (CAD cents) */
-  groupBalances: async (groupId: string) => toMap(await q<Net[]>(supabase.rpc('group_balances', { p_group: groupId }))),
+  groupBalances: async (groupId: string) => toMap(await q<Net[]>(supabase.rpc('group_balances', { p_group: groupId }, { get: true }))),
 
   expenses: (groupId: string) =>
     q<Expense[]>(supabase.from('expenses').select('*').eq('group_id', groupId)
