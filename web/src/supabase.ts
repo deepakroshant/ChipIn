@@ -46,10 +46,11 @@ export function displayName(u?: AppUser): string {
   return u.username || u.email.split('@')[0] || 'ChipIn member'
 }
 
+export const NOT_FOUND = 'Not found'
 /** Supabase calls return {data, error}; turn that into a value or a thrown Error. */
-async function q<T>(p: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T> {
+async function q<T>(p: PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>): Promise<T> {
   const { data, error } = await p
-  if (error) throw new Error(error.message)
+  if (error) throw new Error(error.code === 'PGRST116' ? NOT_FOUND : error.message) // .single() found nothing
   return data as T
 }
 

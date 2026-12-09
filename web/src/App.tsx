@@ -36,7 +36,7 @@ function Screens() {
       if (e === 'PASSWORD_RECOVERY') setResetting(true)
       // The offline copy (service worker cache 'api') belongs to whoever was signed in: drop it when that changes.
       const who = s?.user.id ?? ''
-      if (localStorage.getItem('cacheOwner') !== who) { window.caches?.delete('api').catch(() => {}); localStorage.setItem('cacheOwner', who) }
+      if (localStorage.getItem('cacheOwner') !== who) { for (const c of ['api', 'share']) window.caches?.delete(c).catch(() => {}); localStorage.setItem('cacheOwner', who) }
     })
     return () => data.subscription.unsubscribe()
   }, [])

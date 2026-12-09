@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatCAD, formatMoney, nextDue } from './money'
-import { api, displayName, toCentsN, type AppUser } from './supabase'
+import { api, displayName, NOT_FOUND, toCentsN, type AppUser } from './supabase'
 import { Oops, Sheet, Skeleton, ago, back, catEmoji, go, toJpegBase64, toast, useLoad } from './ui'
 
 // Must match the reactions.emoji check constraint (migration 011, same set as the iOS ReactionsBar).
@@ -30,7 +30,7 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
       {data && <button className="link-btn" onClick={() => go(`/edit/${id}`)}>Edit</button>}
     </header>
   )
-  if (error) return <main className="app">{top}{error.includes('0 rows') ? <p className="muted">This expense was deleted.</p> : <Oops error={error} retry={reload} />}</main>
+  if (error) return <main className="app">{top}{error === NOT_FOUND ? <p className="muted">This expense was deleted.</p> : <Oops error={error} retry={reload} />}</main>
   if (!data) return <main className="app">{top}<Skeleton rows={3} /></main>
 
   const { e } = data

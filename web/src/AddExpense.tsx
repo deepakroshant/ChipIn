@@ -100,7 +100,8 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
   const [saved, setSaved] = useState(false)
   // Default to the only group, so the roommate case is zero taps.
   const gid = groupId || (groups.data?.length === 1 ? groups.data[0].id : '')
-  const members = useLoad(() => (gid === NONE ? api.friends(me, editId ? [...(initial.picked ?? []), initial.paidBy] : []) : gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
+  // Outside groups: friends, plus whoever was in the expense being edited or duplicated.
+  const members = useLoad(() => (gid === NONE ? api.friends(me, [...(initial.picked ?? []), initial.paidBy]) : gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
 
   const total = toCents(amount) ?? 0 // in `currency`; shares too
   const rateN = currency === 'CAD' ? 1 : Number(rate.replace(',', '.'))

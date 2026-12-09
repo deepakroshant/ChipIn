@@ -28,14 +28,16 @@ Deno.serve(async req => {
   const notes = (claimed ?? []) as Note[]
   if (!notes.length) return Response.json({ sent: 0 })
   const who = [...new Set(notes.map(n => n.user_id))]
-  const [{ data: rows }, { data: prefs }, { data: unread }] = await Promise.all([
+  const [{ data: rows }, { data: prefs }, ...unread] = await Promise.all([
     db.from('push_subscriptions').select('endpoint,p256dh,auth,user_id').in('user_id', who),
     db.from('users').select('id,push_mute').in('id', who),
-    db.from('notifications').select('user_id').eq('is_read', false).in('user_id', who),
+    // one exact count each (a row read stops at 1000); a failed count sends no badge rather than 0
+    ...who.map(u => db.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', u).eq('is_read', false)),
   ])
   const subs = (rows ?? []) as (Sub & { user_id: string })[]
   const muted = new Map((prefs ?? []).map(u => [u.id as string, (u.push_mute ?? []) as string[]]))
-  const count = (u: string) => (unread ?? []).filter(r => r.user_id === u).length
+  const counts = new Map(who.map((u, i) => [u, unread[i].count ?? undefined]))
+  const count = (u: string) => counts.get(u)
 
   let sent = 0
   await Promise.all(notes.filter(n => !muted.get(n.user_id)?.includes(kind(n.type))).flatMap(n => subs.filter(s => s.user_id === n.user_id).map(async s => {

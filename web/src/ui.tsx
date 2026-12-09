@@ -173,8 +173,8 @@ export function useCountUp(target: Cents, ms = 700) {
 export function Avatar({ user, size = 40 }: { user?: AppUser; size?: number }) {
   const [broken, setBroken] = useState(false)
   if (user?.avatar_url && !broken)
-    return <img className="avatar" src={user.avatar_url} alt="" width={size} height={size} loading="lazy" onError={() => setBroken(true)} />
-  const initials = displayName(user).split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()
+    return <img className="avatar" src={user.avatar_url} alt="" crossOrigin="anonymous" width={size} height={size} loading="lazy" onError={() => setBroken(true)} />
+  const initials = displayName(user).split(/\s+/).map(w => Array.from(w)[0] ?? '').join('').slice(0, 2).toUpperCase()
   return <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.38 }} aria-hidden>{initials}</span>
 }
 
@@ -223,6 +223,8 @@ type InstallEvent = Event & { prompt: () => Promise<void> }
 // Chrome, Edge and Android fire this once, early: keep it for our own Install button.
 let installEvent: InstallEvent | null = null
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e as InstallEvent; dispatchEvent(new Event('chipin:install')) })
+// Chrome stops offering the prompt once it's installed: remember, so the steps aren't shown again in a tab.
+addEventListener('appinstalled', () => { localStorage.setItem('installed', '1'); installEvent = null; dispatchEvent(new Event('chipin:install')) })
 // iPadOS Safari says "Macintosh"; touch points tell it from a Mac.
 const UA = navigator.userAgent
 export const platform = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) ? 'ios' : /Android/.test(UA) ? 'android' : 'other'
@@ -240,7 +242,7 @@ export function useInstall() {
   const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
   const how: How | null = installEvent || platform === 'other' ? null : platform
   return {
-    show: !standalone && (!!installEvent || !!how),
+    show: !standalone && !localStorage.getItem('installed') && (!!installEvent || !!how),
     how,
     prompt: async () => { if (installEvent) { await installEvent.prompt(); installEvent = null; bump(n => n + 1) } },
   }

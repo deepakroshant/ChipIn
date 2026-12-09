@@ -467,6 +467,7 @@ function Alerts({ iosBrowser, mute, onMute }: { iosBrowser: boolean; mute: strin
     ) : <p className="card muted small" style={{ padding: 16, margin: 0 }}>Add ChipIn to your Home Screen first, then turn alerts on here.</p>}
     {on && (
       <div className="card" style={{ padding: '0 16px', marginTop: 8 }}>
+        <p className="muted small" style={{ margin: '12px 0 0' }}>Which alerts you get, on every phone you use:</p>
         {KINDS.map(([k, label, sub]) => (
           <label key={k} className="toggle-row kind">
             <span>{label}<span className="muted small" style={{ display: 'block' }}>{sub}</span></span>

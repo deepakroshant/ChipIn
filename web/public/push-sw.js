@@ -21,9 +21,11 @@ self.addEventListener('notificationclick', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'POST' || new URL(e.request.url).pathname !== '/share-receipt') return
   e.respondWith((async () => {
-    const file = (await e.request.formData()).get('receipt')
-    if (file && typeof file !== 'string')
-      await (await caches.open('share')).put('/shared-receipt', new Response(file, { headers: { 'content-type': file.type || 'image/jpeg' } }))
+    try {
+      const file = (await e.request.formData()).get('receipt')
+      if (file && typeof file !== 'string')
+        await (await caches.open('share')).put('/shared-receipt', new Response(file, { headers: { 'content-type': file.type || 'image/jpeg' } }))
+    } catch { return Response.redirect('/add', 303) } // an empty or odd share: just open Add expense
     return Response.redirect('/add?shared=1', 303)
   })())
 })

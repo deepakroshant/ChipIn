@@ -269,12 +269,18 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
   // Android Chrome's contact picker: each name picked becomes a guest.
   const contacts = (navigator as Navigator & { contacts?: { select(p: string[], o: { multiple: boolean }): Promise<{ name?: string[] }[]> } }).contacts
   async function fromContacts() {
+    if (adding) return
     setMsg('')
+    const added: string[] = []
     try {
       const names = (await contacts!.select(['name'], { multiple: true })).map(c => c.name?.[0]?.trim().slice(0, 40)).filter((n): n is string => !!n)
-      for (const n of names) await api.addGuest(groupId, n)
-      if (names.length) { toast(`Added ${names.join(', ')}`, { icon: '👋' }); onChanged() }
+      setAdding(true)
+      for (const n of names) { await api.addGuest(groupId, n); added.push(n) }
     } catch (err) { if ((err as Error).name !== 'AbortError') setMsg((err as Error).message) }
+    finally { // whoever got added shows up, even if a later one failed
+      setAdding(false)
+      if (added.length) { toast(`Added ${added.join(', ')}`, { icon: '👋' }); onChanged() }
+    }
   }
   async function invite() {
     try {
@@ -297,7 +303,7 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
         <input className="input" placeholder="Or add by name (no app yet)" maxLength={40} value={guest}
           onChange={e => setGuest(e.target.value)} aria-label="Name of someone without the app" />
         <button className="btn ghost" disabled={!guest.trim() || adding}>{adding ? '…' : 'Add'}</button>
-        {contacts && <button type="button" className="btn ghost" aria-label="Add from your contacts" onClick={fromContacts}>📇</button>}
+        {contacts && <button type="button" className="btn ghost" aria-label="Add from your contacts" disabled={adding} onClick={fromContacts}>📇</button>}
       </form>
       <p className="muted small" style={{ margin: '6px 4px 0' }}>Split with them now. Tap “Send link” next to their name in Balances: when they open it, it all becomes theirs.</p>
       {msg && <p className="muted small">{msg}</p>}

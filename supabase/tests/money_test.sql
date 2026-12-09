@@ -533,6 +533,11 @@ select test.raises('claim: only a guest', format('select public.claim_guest(%L, 
 select test.raises('claim: Sam''s link can''t take Pat', format('select public.claim_guest(%L, %L)', :I3, :PAT));
 select public.claim_guest(:I3, :SAM) = :G9 as claimed;
 select test.raises('claim: a link works once', format('select public.claim_guest(%L, %L)', :I3, :SAM));
+select test.login(:H);  -- any member can make a link, but not use one on themselves (034)
+insert into public.group_invites (id, group_id, created_by, guest_id) values ('55555555-5555-5555-5555-555555555555', :G9, :H, :PAT);
+select test.raises('claim: not by a member who made the link', format('select public.claim_guest(%L, %L)', '55555555-5555-5555-5555-555555555555', :PAT));
+select test.login(:N);
+select test.raises('claim: not by someone already in the group', format('select public.claim_guest(%L, %L)', '55555555-5555-5555-5555-555555555555', :PAT));
 select test.login(:H);
 select test.eq('claim: Sam''s debt is now N''s, plus N''s own share', test.bal(:N), 120);
 select test.eq('claim: the group agrees', test.gbal(:G9, :N), -120);
@@ -547,7 +552,7 @@ select test.eq('claim: the group is told', (select count(*) from public.notifica
 
 -- 24. Alerts from the database (031). Every notice above already went through poke_push (a no-op
 --     here, no pg_net). Which kinds to mute is your own setting only.
-select test.eq('poke: one trigger on notifications', (select count(*) from pg_trigger where tgname = 'notifications_push'), 1);
+select test.eq('poke: one trigger on notifications, which sees the new rows (034)', (select count(*) from pg_trigger where tgname = 'notifications_push' and tgnewtable = 'new_rows'), 1);
 set role authenticated;
 select test.login(:A);
 update public.users set push_mute = '{payments,comments}' where id = :A;
@@ -587,8 +592,13 @@ select test.raises('repeat: can''t move a repeating one back', format('select pu
   :'wifi', 'Wifi', :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 20), jsonb_build_object('user_id', :R2, 'amount', 20)),
   (current_date - interval '3 months')::date));
 update public.expenses set spent_on = current_date - 90 where id = :'wifi';
+select (public.create_expense('Gym', 40, :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 20),
+  jsonb_build_object('user_id', :R2, 'amount', 20)), :GA, p_is_recurring => true, p_recurrence_interval => 'monthly',
+  p_spent_on => (current_date - 20))).id as gym \gset
+select test.raises('repeat: monthly to weekly can''t backfill weeks (034)', format('select public.set_expense_repeat(%L, %L)', :'gym', 'weekly'));
+select public.set_expense_repeat(:'gym', 'yearly') as fine;
 select test.eq('repeat: nor directly', (select count(*) from public.expenses where id = :'wifi' and spent_on = current_date), 1);
-delete from public.expenses where id in (:'oldgym', :'wifi');
+delete from public.expenses where id in (:'oldgym', :'wifi', :'gym');
 -- someone taken out of an expense is told
 select (public.create_expense('Taxi', 20, :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 10),
   jsonb_build_object('user_id', :R2, 'amount', 10)), :GA)).id as taxi \gset

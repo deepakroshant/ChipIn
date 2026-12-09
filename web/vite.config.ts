@@ -12,18 +12,19 @@ export default defineConfig({
         importScripts: ['push-sw.js'],  // lock-screen alerts (027, 031) and shared receipts
         skipWaiting: true, clientsClaim: true, // a new version takes over at once (the plugin only sets these when injectRegister is 'auto')
         runtimeCaching: [
-          // Offline copy of what you last saw: fresh from the network when it answers within 4 s, else the saved copy.
+          // Offline copy of what you last saw: used only when the network fails, never just because it's slow
+          // (a slow answer showing week-old balances could get a debt paid twice).
           // ponytail: URL-keyed, so App.tsx drops it whenever a different person signs in on this phone.
           {
             urlPattern: ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/rest/v1/'),
             handler: 'NetworkFirst',
-            options: { cacheName: 'api', networkTimeoutSeconds: 4, expiration: { maxEntries: 300, maxAgeSeconds: 7 * 86400 }, cacheableResponse: { statuses: [200] } },
+            options: { cacheName: 'api', expiration: { maxEntries: 300, maxAgeSeconds: 7 * 86400 }, cacheableResponse: { statuses: [200] } },
           },
           // Profile photos (public bucket). A new photo gets a new URL (?v=), so a saved copy is never stale.
           {
-            urlPattern: ({ url }) => url.pathname.startsWith('/storage/v1/object/public/'),
-            handler: 'CacheFirst',
-            options: { cacheName: 'img', expiration: { maxEntries: 60, maxAgeSeconds: 30 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
+            urlPattern: ({ url }) => url.hostname.endsWith('.supabase.co') && url.pathname.startsWith('/storage/v1/object/public/'),
+            handler: 'CacheFirst', // <img crossOrigin> (ui.tsx Avatar): real 200s only, no opaque entries
+            options: { cacheName: 'img', expiration: { maxEntries: 60, maxAgeSeconds: 30 * 86400 }, cacheableResponse: { statuses: [200] } },
           },
         ],
       },
@@ -41,8 +42,6 @@ export default defineConfig({
         categories: ['finance'],
         background_color: '#0c0c0c',
         theme_color: '#0c0c0c',
-        // Opening a shortcut or link while ChipIn is already open reuses that window.
-        launch_handler: { client_mode: ['navigate-existing', 'auto'] },
         icons: [
           { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
