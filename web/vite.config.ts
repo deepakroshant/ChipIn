@@ -28,7 +28,7 @@ export default defineConfig({
           },
         ],
       },
-      includeAssets: ['favicon.png', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'coin.mp3'],
       manifest: {
         id: '/',
         name: 'ChipIn',

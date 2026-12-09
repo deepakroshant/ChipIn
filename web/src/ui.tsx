@@ -56,12 +56,29 @@ export const noticeUrl = (n: Pick<Notice, 'type' | 'reference_id' | 'actor_id'>)
 /** A tiny tap you can feel. Android only: iPhone Safari doesn't let websites vibrate. */
 export const buzz = () => navigator.vibrate?.(12)
 
+/** The coin sound (public/coin.mp3, "Coin Drop" by Universfield, Pixabay licence) when money moves.
+ *  iPhone only allows sound after a tap, so the player starts on the first tap. Off in Profile → Preferences. */
+let audio: AudioContext | undefined
+let coinSound: Promise<AudioBuffer> | undefined
+addEventListener('pointerdown', () => {
+  audio = new AudioContext()
+  coinSound = fetch(new URL('/coin.mp3', location.href)).then(r => r.arrayBuffer()).then(b => audio!.decodeAudioData(b))
+}, { once: true })
+export async function coin() {
+  if (!audio || localStorage.getItem('sound') === 'off') return
+  try {
+    await audio.resume()
+    const s = audio.createBufferSource(); s.buffer = await coinSound!; s.connect(audio.destination); s.start()
+  } catch { /* no sound is fine */ }
+}
+
 type Toast = { id: number; text: string; icon?: string; url?: string | null; out?: boolean }
 let toastId = 0
 /** A short pop-up at the top: "Payment recorded", or a new notice while ChipIn is open. Tap opens `url`. */
-export function toast(text: string, opts: { icon?: string; url?: string | null } = {}) {
+export function toast(text: string, opts: { icon?: string; url?: string | null; money?: boolean } = {}) {
   dispatchEvent(new CustomEvent('chipin:toast', { detail: { id: ++toastId, text, ...opts } }))
   buzz()
+  if (opts.money) coin()
 }
 export function Toasts() {
   const [list, setList] = useState<Toast[]>([])
@@ -152,8 +169,13 @@ export const refresh = () => { clearTimeout(refreshTimer); refreshTimer = setTim
 
 /** Load data with loading + error state; `reload` re-runs it. Also re-runs on refresh() and when the app
  *  comes back to the front. A failed re-run keeps what's on screen; errors show only when there's nothing yet. */
+// What each screen last loaded, so going back to it shows that at once while the fresh copy loads.
+// ponytail: keyed by the loader's source + deps, in memory only; cleared when someone else signs in.
+const loaded = new Map<string, unknown>()
+export const clearLoaded = () => loaded.clear()
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
-  const [state, setState] = useState<{ data?: T; error?: string; n: number }>({ n: 0 })
+  const key = fn.toString() + JSON.stringify(deps)
+  const [state, setState] = useState<{ data?: T; error?: string; n: number }>(() => ({ n: 0, data: loaded.get(key) as T | undefined }))
   useEffect(() => {
     const again = () => document.visibilityState === 'visible' && setState(s => ({ ...s, n: s.n + 1 }))
     addEventListener('chipin:refresh', again)
@@ -162,7 +184,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   }, [])
   useEffect(() => {
     let live = true
-    fn().then(data => live && setState(s => ({ ...s, data, error: undefined })))
+    fn().then(data => { loaded.set(key, data); if (live) setState(s => ({ ...s, data, error: undefined })) })
       .catch((e: Error) => live && setState(s => (s.data === undefined ? { ...s, error: e.message } : s)))
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -473,7 +495,7 @@ export function SettleSheet({ me, from, to, cents, groupId, onClose, onDone }: {
   async function record() {
     if (!from || !to || !value) return
     setBusy(true); setError('')
-    try { await api.settle(from.id, to.id, value, groupId); toast(`${formatCAD(value)} payment recorded`, { icon: '💸' }); onDone() } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
+    try { await api.settle(from.id, to.id, value, groupId); toast(`${formatCAD(value)} payment recorded`, { icon: '💸', money: true }); onDone() } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
   return (

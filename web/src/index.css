@@ -389,29 +389,29 @@ button.bank { border: 0; color: var(--text); font-weight: 600; cursor: pointer; 
 @keyframes pop { from { transform: scale(0); } }
 
 /* Lists and cards ease in, one row after another (--i set per row) */
-.hero, .list, .tabs { animation: rise .4s var(--ease) both; }
-.list > li { animation: rise .4s var(--ease) both; animation-delay: calc(min(var(--i, 0), 12) * 35ms); }
+.hero, .list, .tabs { animation: rise .28s var(--ease) both; }
+.list > li { animation: rise .3s var(--ease) both; animation-delay: calc(min(var(--i, 0), 8) * 22ms); } /* whole list in under .5s */
 .tab-panel { animation: fade .25s ease-out; }
 
 /* Press feedback */
-.row, .btn, .fab, .icon-btn, .emoji, .round-btn { transition: transform .15s var(--ease), background-color .15s, opacity .15s; }
-.btn:active:not(:disabled), .fab:active, .icon-btn:active, .round-btn:active { transform: scale(.95); }
+.row, .btn, .fab, .icon-btn, .emoji, .round-btn, .pick, .pills button, button.bank, .rail-card, .tab { transition: transform .1s var(--ease), background-color .15s, opacity .15s, color .15s, border-color .15s; }
+.btn:active:not(:disabled), .fab:active, .icon-btn:active, .round-btn:active, .pick:active, .pills button:active, button.bank:active, .rail-card:active, .tab:active { transform: scale(.95); }
 button.row:active { transform: scale(.985); opacity: .7; }
 
 /* Screen-to-screen: slide like a native push (View Transitions API, see go() in ui.tsx) */
-::view-transition-old(root) { animation: .22s var(--ease) both slide-out; }
-::view-transition-new(root) { animation: .3s var(--ease) both slide-in; }
+::view-transition-old(root) { animation: .16s var(--ease) both slide-out; }
+::view-transition-new(root) { animation: .24s var(--ease) both slide-in; }
 :root[data-nav="back"]::view-transition-old(root) { animation-name: slide-out-back; }
 :root[data-nav="back"]::view-transition-new(root) { animation-name: slide-in-back; }
-:root[data-nav="tab"]::view-transition-old(root) { animation: .15s ease-out both fade-out; }
-:root[data-nav="tab"]::view-transition-new(root) { animation: .25s ease-out both fade; }
+:root[data-nav="tab"]::view-transition-old(root) { animation: .1s ease-out both fade-out; }
+:root[data-nav="tab"]::view-transition-new(root) { animation: .18s ease-out both fade; }
 @keyframes fade-out { to { opacity: 0; } }
 /* keep the tab bar still while screens cross-fade */
 .tabbar { view-transition-name: tabbar; }
-@keyframes slide-in { from { opacity: 0; transform: translateX(32px); } }
-@keyframes slide-out { to { opacity: 0; transform: translateX(-32px); } }
-@keyframes slide-in-back { from { opacity: 0; transform: translateX(-32px); } }
-@keyframes slide-out-back { to { opacity: 0; transform: translateX(32px); } }
+@keyframes slide-in { from { opacity: 0; transform: translateX(20px); } }
+@keyframes slide-out { to { opacity: 0; transform: translateX(-20px); } }
+@keyframes slide-in-back { from { opacity: 0; transform: translateX(-20px); } }
+@keyframes slide-out-back { to { opacity: 0; transform: translateX(20px); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; transition: none !important; }

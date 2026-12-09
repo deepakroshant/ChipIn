@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, api, displayName, type AppUser, type Notice } from './supabase'
 import { pushOn, syncPush } from './push'
-import { NOTICE_ICON, OfflineBar, PasswordForm, TabBar, Toasts, go, noticeUrl, refresh, toast, useLocation } from './ui'
+import { NOTICE_ICON, OfflineBar, PasswordForm, TabBar, Toasts, clearLoaded, coin, go, noticeUrl, refresh, toast, useLocation } from './ui'
 import Home from './Home'
 import GroupScreen from './Group'
 import AddExpense from './AddExpense'
@@ -22,7 +22,7 @@ export default function App() {
 }
 
 /** A new notice while ChipIn is open pops up, unless this phone shows it as an alert already. */
-const popUp = (n: Notice) => pushOn().then(on => on || toast(n.body ?? 'Something changed', { icon: NOTICE_ICON[n.type] ?? '🔔', url: noticeUrl(n) }), () => {})
+const popUp = (n: Notice) => { if (n.type === 'expense_added' || n.type === 'payment') coin(); pushOn().then(on => on || toast(n.body ?? 'Something changed', { icon: NOTICE_ICON[n.type] ?? '🔔', url: noticeUrl(n) }), () => {}) }
 
 function Screens() {
   const loc = useLocation()
@@ -36,7 +36,7 @@ function Screens() {
       if (e === 'PASSWORD_RECOVERY') setResetting(true)
       // The offline copy (service worker cache 'api') belongs to whoever was signed in: drop it when that changes.
       const who = s?.user.id ?? ''
-      if (localStorage.getItem('cacheOwner') !== who) { for (const c of ['api', 'share']) window.caches?.delete(c).catch(() => {}); localStorage.setItem('cacheOwner', who) }
+      if (localStorage.getItem('cacheOwner') !== who) { clearLoaded(); for (const c of ['api', 'share']) window.caches?.delete(c).catch(() => {}); localStorage.setItem('cacheOwner', who) }
     })
     return () => data.subscription.unsubscribe()
   }, [])

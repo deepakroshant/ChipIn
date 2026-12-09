@@ -10,6 +10,8 @@ if (import.meta.env.DEV && (location.search.includes('mock') || sessionStorage.g
 }
 
 // iPhone ignores "no zoom" in the viewport tag for pinches; this stops them (like a native app).
+// iPhone Safari only shows :active (the press-down shrink) when the page listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true })
 for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, e => e.preventDefault(), { passive: false })
 
 // Import after the mock (if any) so the Supabase client picks up the patched fetch.

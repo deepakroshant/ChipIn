@@ -158,7 +158,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
         const row = await api.createExpense(input)
         if (photo) await api.uploadReceipt(row.id, photo).catch(() => toast('Saved, but the photo didn\'t upload. Add it again from the expense.', { icon: '⚠️' }))
         const others = included.filter(id => id !== me)
-        toast(`Saved “${input.title}” · ${fmt(total)}`, { icon: '✅' })
+        toast(`Saved “${input.title}” · ${fmt(total)}`, { icon: '✅', money: true })
         go(gid !== NONE ? `/g/${gid}` : others.length === 1 ? `/p/${others[0]}` : '/', true)
       }
     } catch (e) { setError((e as Error).message); setBusy(false) }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { CURRENCIES, formatCAD, toCSV, type Cents } from './money'
 import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Settlement } from './supabase'
-import { Avatar, InstallSheet, NOTICE_ICON, Oops, PasswordForm, PaymentRow, PaymentSheet, Sheet, Skeleton, ago, back, catEmoji, go, groupLabel, noticeUrl, toJpegBase64, toast, useInstall, useLoad } from './ui'
+import { Avatar, InstallSheet, NOTICE_ICON, Oops, PasswordForm, PaymentRow, PaymentSheet, Sheet, Skeleton, ago, back, catEmoji, coin, go, groupLabel, noticeUrl, toJpegBase64, toast, useInstall, useLoad } from './ui'
 import { ScoreCard } from './More'
 import { disablePush, enablePush, pushOn, pushSupported } from './push'
 
@@ -303,6 +303,7 @@ export function Profile({ me }: { me: string }) {
   const [howTo, setHowTo] = useState(false)
   const [bye, setBye] = useState(false)
   const [currency, setCurrency] = useState(() => localStorage.getItem('currency') || 'CAD')
+  const [sound, setSound] = useState(() => localStorage.getItem('sound') !== 'off')
   const [mute, setMute] = useState<string[] | null>(null) // null: as saved
   const [photoBusy, setPhotoBusy] = useState(false)
 
@@ -374,6 +375,10 @@ export function Profile({ me }: { me: string }) {
             {CURRENCIES.map(c => <option key={c}>{c}</option>)}
           </select>
         </div>
+        <label className="card toggle-row" style={{ marginTop: 8 }}>
+          <span>Coin sound<span className="muted small" style={{ display: 'block' }}>When money is added or paid while ChipIn is open</span></span>
+          <input type="checkbox" role="switch" checked={sound} onChange={e => { setSound(e.target.checked); localStorage.setItem('sound', e.target.checked ? 'on' : 'off'); if (e.target.checked) coin() }} />
+        </label>
 
         <h2 className="section-title">Password</h2>
         <div className="card" style={{ padding: 16 }}>
