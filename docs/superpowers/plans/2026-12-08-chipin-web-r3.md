@@ -329,9 +329,9 @@ SQL: `settle_up` (signature unchanged), `delete_settlement(p_id uuid) returns vo
 
 ### Task 19: Independent review and wrap-up
 
-- [ ] A fresh reviewer reads the whole branch diff, especially the RLS and SECURITY DEFINER functions.
-- [ ] Fix what holds up, re-run every check, push.
-- [ ] Update the vault daily note, Active Priorities and memory.
+- [x] A fresh reviewer reads the whole branch diff, especially the RLS and SECURITY DEFINER functions.
+- [x] Fix what holds up, re-run every check, push.
+- [x] Update the vault daily note, Active Priorities and memory.
 
 ## Phase 4: feels like an app (asked 2026-12-08: "do it all", MDN PWA guide + whatpwacando.today)
 
@@ -387,6 +387,6 @@ Picked from those two sites because they fit a bill-splitter used mostly on iPho
 
 ### Task 27: Ship phase 4
 
-- [ ] Fix what the Task 19 review found that holds up.
+- [x] Fix what the Task 19 review found that holds up.
 - [x] All checks pass; demo check at 390×844 and a `vite preview` build check for the service worker (offline reload, share target).
 - [x] Commit and push after each task.
