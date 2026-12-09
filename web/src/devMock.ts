@@ -13,7 +13,7 @@ const users: AppUser[] = [
   { id: ROOMIE, name: 'Anshul', username: 'anshul', email: 'anshul@example.com', interac_contact: 'anshul@example.com' },
   { id: MIHIR, name: 'Mihir', username: 'mihir', email: 'mihir@example.com', interac_contact: null },
 ]
-const STRANGER: AppUser = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', name: 'Priya', username: 'priya', email: 'priya@example.com', interac_contact: null } // not anyone's friend yet
+const STRANGER: AppUser = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', name: 'Priya', username: 'priya', email: 'priya@example.com', interac_contact: null, avatar_url: '/pwa-192.png' } // not anyone's friend yet
 const groups: Record<string, unknown>[] = [{ id: G, name: 'Roommates', emoji: '🏠', colour: '#A594FF', created_by: ME, budget: 400 }]
 const [X1, X2, X3, X4, X5] = [1, 2, 3, 4, 5].map(n => `00000000-0000-4000-8000-00000000000${n}`)
 const day = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA')

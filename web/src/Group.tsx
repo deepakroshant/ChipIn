@@ -315,6 +315,7 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
         {results.map(u => (
           <li key={u.id}>
             <button className="row" onClick={() => add(u)}>
+              <Avatar user={u} size={28} />
               <span className="main"><span className="title">{displayName(u)}</span><span className="sub">{u.username ? `@${u.username}` : u.email}</span></span>
               <span className="btn small">Add</span>
             </button>
