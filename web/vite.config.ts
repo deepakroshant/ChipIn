@@ -42,10 +42,13 @@ export default defineConfig({
         categories: ['finance'],
         background_color: '#0c0c0c',
         theme_color: '#0c0c0c',
+        // iOS 17.4+ takes the Home Screen icon from here (not the apple-touch-icon tag) and shows a plain
+        // letter when nothing fits, so the 180x180 one is listed too, all marked 'any'.
         icons: [
-          { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         // Android: share a receipt photo from Photos or Camera straight into a new expense (push-sw.js takes it).
         share_target: { action: '/share-receipt', method: 'POST', enctype: 'multipart/form-data', params: { files: [{ name: 'receipt', accept: ['image/*'] }] } },
