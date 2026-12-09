@@ -17,7 +17,11 @@ export default defineConfig({
       workbox: {
         importScripts: ['push-sw.js'],  // lock-screen alerts (027, 031) and shared receipts
         skipWaiting: true, clientsClaim: true, // a new version takes over at once (the plugin only sets these when injectRegister is 'auto')
+        // Pages come from the network when online, so a phone never adds or shows an old version after a deploy;
+        // the saved copy is the offline fallback. ponytail: a route never opened before won't load offline.
+        navigateFallback: null,
         runtimeCaching: [
+          { urlPattern: ({ request }) => request.mode === 'navigate', handler: 'NetworkFirst', options: { cacheName: 'pages', networkTimeoutSeconds: 4 } },
           // Offline copy of what you last saw: used only when the network fails, never just because it's slow
           // (a slow answer showing week-old balances could get a debt paid twice).
           // ponytail: URL-keyed, so App.tsx drops it whenever a different person signs in on this phone.
