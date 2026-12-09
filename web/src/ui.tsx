@@ -124,6 +124,28 @@ export function OfflineBar() {
   return online ? null : <div className="offline" role="status">📡 Offline · showing what was saved</div>
 }
 
+export // Same list as the iOS BankApp (Services/SettlementService.swift): app link + website fallback.
+const BANKS = [
+  ['TD', 'tdct://', 'https://www.td.com/ca/en/personal-banking'],
+  ['RBC', 'rbcmobile://', 'https://www.rbcroyalbank.com/ways-to-bank/online-banking/'],
+  ['Scotiabank', 'scotiabank://', 'https://www.scotiabank.com/ca/en/personal.html'],
+  ['BMO', 'bmo://', 'https://www.bmo.com/en-ca/main/personal/online-banking/'],
+  ['CIBC', 'cibc://', 'https://www.cibc.com/en/personal-banking/ways-to-bank/online-banking.html'],
+  ['Tangerine', 'tangerine://', 'https://www.tangerine.ca/en/'],
+  ['EQ Bank', 'eqbank://', 'https://www.eqbank.ca/'],
+  ['Wealthsimple', 'wealthsimple://', 'https://www.wealthsimple.com/en-ca'],
+] as const
+
+/** Pay in my bank's app: copy their Interac contact first (to paste in the app), then open it.
+ *  No app on this phone (the link does nothing): its website after a moment. Remembers the bank. */
+export function openBank(name: string, contact?: string) {
+  const b = BANKS.find(x => x[0] === name); if (!b) return
+  localStorage.setItem('bank', name)
+  if (contact) navigator.clipboard?.writeText(contact).then(() => toast(`Copied ${contact} · paste it in ${name}`, { icon: '📋' }), () => {})
+  location.href = b[1]
+  setTimeout(() => { if (document.visibilityState === 'visible') window.open(b[2], '_blank') }, 1500)
+}
+
 /** Something changed (a notice arrived, a payment was deleted): every loaded screen fetches again. */
 let refreshTimer = 0
 export const refresh = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => dispatchEvent(new Event('chipin:refresh')), 300) } // a burst of notices: one refetch
@@ -441,6 +463,8 @@ export function SettleSheet({ me, from, to, cents, groupId, onClose, onDone }: {
   const value = toCents(amount)
   const iPay = from?.id === me
   const interacTo = to?.interac_contact || (to?.email?.endsWith('.invalid') ? undefined : to?.email) // not a guest's or deleted user's stand-in
+  const [bank, setBank] = useState(() => localStorage.getItem('bank') ?? '')
+  const [pickBank, setPickBank] = useState(false)
   const mailto = iPay && interacTo && value
     ? `mailto:${interacTo}?subject=${encodeURIComponent(`Interac e-Transfer: ${formatCAD(value)}`)}&body=${encodeURIComponent(
       `Hi ${displayName(to)},\n\nI'm sending ${formatCAD(value)} by Interac e-Transfer to settle up on ChipIn.\n`)}`
@@ -460,6 +484,21 @@ export function SettleSheet({ me, from, to, cents, groupId, onClose, onDone }: {
         <input className="input num" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} />
       </label>
       {error && <p className="error">{error}</p>}
+      {iPay && !!value && <>
+        <p className="muted small" style={{ margin: '4px 0 8px' }}>
+          {interacTo ? <>Send by Interac to <b style={{ color: 'var(--text)' }}>{interacTo}</b>, then record it below.</> : <>{displayName(to)} hasn't added an Interac email. Ask them for it.</>}
+        </p>
+        {bank && !pickBank
+          ? <div className="stack" style={{ marginBottom: 8 }}>
+              <button className="btn block" onClick={() => openBank(bank, interacTo)}>🏦 Pay {formatCAD(value)} in {bank}</button>
+              <button className="link-btn" onClick={() => setPickBank(true)}>Use a different bank</button>
+            </div>
+          : <div className="bank-grid" style={{ marginBottom: 10 }}>
+              {BANKS.map(([name]) => (
+                <button key={name} className="bank" onClick={() => { setBank(name); setPickBank(false); openBank(name, interacTo) }}>{name}</button>
+              ))}
+            </div>}
+      </>}
       <div className="stack">
         {mailto && <a className="btn ghost block" href={mailto}>Send Interac e-Transfer email</a>}
         <button className="btn block" disabled={!value || busy} onClick={record}>

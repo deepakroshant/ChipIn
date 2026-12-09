@@ -1,19 +1,8 @@
 import { useState } from 'react'
 import { formatCAD, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Settlement } from './supabase'
-import { Avatar, Oops, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, toast, useCountUp, useLoad } from './ui'
+import { Avatar, BANKS, Oops, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, toast, useCountUp, useLoad } from './ui'
 
-// Same list as the iOS BankApp (Services/SettlementService.swift): app link + website fallback.
-const BANKS = [
-  ['TD', 'tdct://', 'https://www.td.com/ca/en/personal-banking'],
-  ['RBC', 'rbcmobile://', 'https://www.rbcroyalbank.com/ways-to-bank/online-banking/'],
-  ['Scotiabank', 'scotiabank://', 'https://www.scotiabank.com/ca/en/personal.html'],
-  ['BMO', 'bmo://', 'https://www.bmo.com/en-ca/main/personal/online-banking/'],
-  ['CIBC', 'cibc://', 'https://www.cibc.com/en/personal-banking/ways-to-bank/online-banking.html'],
-  ['Tangerine', 'tangerine://', 'https://www.tangerine.ca/en/'],
-  ['EQ Bank', 'eqbank://', 'https://www.eqbank.ca/'],
-  ['Wealthsimple', 'wealthsimple://', 'https://www.wealthsimple.com/en-ca'],
-] as const
 
 /** You and one friend: the balance, every shared expense and payment, settle / remind / pay. Port of PersonDetailView.swift. */
 export default function Person({ me, id }: { me: string; id: string }) {

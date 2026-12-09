@@ -9,6 +9,9 @@ if (import.meta.env.DEV && (location.search.includes('mock') || sessionStorage.g
   installDevMock(import.meta.env.VITE_SUPABASE_URL)
 }
 
+// iPhone ignores "no zoom" in the viewport tag for pinches; this stops them (like a native app).
+for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, e => e.preventDefault(), { passive: false })
+
 // Import after the mock (if any) so the Supabase client picks up the patched fetch.
 const { default: App } = await import('./App.tsx')
 

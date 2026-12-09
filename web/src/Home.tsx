@@ -39,7 +39,8 @@ export default function Home({ me }: { me: string }) {
           <h1 className="hello">{data ? `Hey, ${first} 👋` : 'ChipIn'}</h1>
         </div>
         <button className="round-btn" aria-label="Profile" onClick={() => go('/profile')}>
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden><circle cx="12" cy="8" r="4" /><path d="M4 21c.6-4.4 3.8-7 8-7s7.4 2.6 8 7z" /></svg>
+          {data?.user ? <Avatar user={data.user} size={38} />
+            : <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden><circle cx="12" cy="8" r="4" /><path d="M4 21c.6-4.4 3.8-7 8-7s7.4 2.6 8 7z" /></svg>}
         </button>
       </header>
 
