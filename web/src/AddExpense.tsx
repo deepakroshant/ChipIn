@@ -100,7 +100,7 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
   const [saved, setSaved] = useState(false)
   // Default to the only group, so the roommate case is zero taps.
   const gid = groupId || (groups.data?.length === 1 ? groups.data[0].id : '')
-  const members = useLoad(() => (gid === NONE ? api.friends(me) : gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
+  const members = useLoad(() => (gid === NONE ? api.friends(me, editId ? [...(initial.picked ?? []), initial.paidBy] : []) : gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
 
   const total = toCents(amount) ?? 0 // in `currency`; shares too
   const rateN = currency === 'CAD' ? 1 : Number(rate.replace(',', '.'))
@@ -128,6 +128,8 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
     !title.trim() ? 'Add a title.' :
     !gid ? 'Choose a group.' :
     !included.length ? 'Pick at least one person.' :
+    editId && gid === initial.groupId && members.data && [...(initial.picked ?? []), initial.paidBy].some(id => !people.some(p => p.id === id))
+      ? 'Someone in this expense has left the group, so it can\'t be edited.' :
     gid === NONE && !included.some(id => id !== me) ? 'Pick who you split with.' :
     mode === 'byItem' && items?.some(it => !whoFor(it).length) ? 'Every item needs someone.' :
     (mode === 'exact' || mode === 'byItem') && assigned !== total ? `Shares add up to ${fmt(assigned)}, not ${fmt(total)}.` :
@@ -144,14 +146,16 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
     }
     try {
       if (editId) {
+        // Stop repeating before the edit (a repeating one can't move back in time), start after it (033).
+        if (repeat !== initial.repeat && !repeat) await api.setRepeat(editId, repeat)
         await api.updateExpense(editId, input)
-        if (repeat !== initial.repeat) await api.setRepeat(editId, repeat)
+        if (repeat !== initial.repeat && repeat) await api.setRepeat(editId, repeat)
         toast('Changes saved', { icon: '✅' })
         back(`/e/${editId}`)
       }
       else {
         const row = await api.createExpense(input)
-        if (photo) await api.uploadReceipt(row.id, photo).catch(() => {}) // ponytail: the expense counts; the photo can be added again from its page
+        if (photo) await api.uploadReceipt(row.id, photo).catch(() => toast('Saved, but the photo didn\'t upload. Add it again from the expense.', { icon: '⚠️' }))
         const others = included.filter(id => id !== me)
         toast(`Saved “${input.title}” · ${fmt(total)}`, { icon: '✅' })
         go(gid !== NONE ? `/g/${gid}` : others.length === 1 ? `/p/${others[0]}` : '/', true)

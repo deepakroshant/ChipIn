@@ -173,13 +173,14 @@ function Login() {
   )
 }
 
-/** An invite link: join, then "Are you one of these people?" when the group has guests (030). */
+/** An invite link: join, then "Are you Sam?" when the link was made for a guest (030, 033). */
 function Join({ inviteId }: { inviteId: string }) {
   const [error, setError] = useState('')
   const [ask, setAsk] = useState<{ gid: string; guests: AppUser[] } | null>(null)
   useEffect(() => {
     api.join(inviteId).then(async gid => {
-      const guests = (await api.members(gid)).filter(u => u.is_guest)
+      const guest = await api.inviteGuest(inviteId).catch(() => null)
+      const guests = guest ? await api.users([guest]) : []
       if (guests.length) setAsk({ gid, guests }); else go(`/g/${gid}`, true)
     }).catch((e: Error) => setError(e.message))
   }, [inviteId])
@@ -191,8 +192,8 @@ function Join({ inviteId }: { inviteId: string }) {
   )
   return (
     <main className="app">
-      <header className="top"><h1>Are you one of these people?</h1></header>
-      <p className="muted">They were added before they had ChipIn. Pick yourself and their expenses and payments become yours.</p>
+      <header className="top"><h1>Are you {displayName(ask.guests[0])}?</h1></header>
+      <p className="muted">This link was sent for {displayName(ask.guests[0])}, added before they had ChipIn. If that's you, their expenses and payments become yours.</p>
       <ul className="list">
         {ask.guests.map(u => (
           <li key={u.id}>

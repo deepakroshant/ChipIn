@@ -488,7 +488,7 @@ select test.eq('delete account: still square', test.bal(:W), 0);
 select test.eq('delete account: nobody finds them', (select count(*) from public.search_users('deleted')), 0);
 
 
--- 23. guests (030): someone who joins by invite can say "that's me" and take over a guest's expenses
+-- 23. guests (030, 033): whoever opens the link made for a guest can say "that's me" and take over their expenses
 reset role;
 insert into auth.users (id, email, raw_user_meta_data) values
   ('99999999-0000-0000-0000-000000000009', 'h@test.dev', '{}'),
@@ -502,8 +502,8 @@ insert into public.group_members (group_id, user_id, joined_at) values
   ('99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-000000000009', now() - interval '1 week'),
   ('99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-00000000000b', now()),
   ('99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-00000000000c', now());
-insert into public.group_invites (id, group_id, created_by) values
-  ('33333333-3333-3333-3333-333333333333', '99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-000000000009');
+insert into public.group_invites (id, group_id, created_by, guest_id) values  -- "Send link" on Sam (033)
+  ('33333333-3333-3333-3333-333333333333', '99999999-0000-0000-0000-0000000000a9', '99999999-0000-0000-0000-000000000009', '99999999-0000-0000-0000-00000000000b');
 set role authenticated;
 \set H '''99999999-0000-0000-0000-000000000009'''
 \set N '''99999999-0000-0000-0000-00000000000a'''
@@ -518,7 +518,7 @@ select public.create_expense('Gas', 60, :SAM, jsonb_build_array(
   jsonb_build_object('user_id', :H, 'amount', 30), jsonb_build_object('user_id', :SAM, 'amount', 30)), :G9) is not null as created;
 select public.settle_up(:SAM, :H, 20, :G9) is not null as settled;
 select test.eq('guest: Sam owes 150 - 30 - 20', test.bal(:SAM), 100);
-select test.raises('claim: not by a long-time member', format('select public.claim_guest(%L, %L)', :I3, :PAT));
+select test.raises('claim: not with a link made for someone else', format('select public.claim_guest(%L, %L)', :I3, :PAT));
 select test.login(:N);
 select test.eq('guest: not in search', (select count(*) from public.search_users('pat')), 0);
 select public.join_group(:I3) = :G9 as joined;
@@ -530,7 +530,9 @@ select public.create_expense('Wood', 30, :H, jsonb_build_array(
 select test.login(:N);
 select test.raises('claim: needs a working invite', format('select public.claim_guest(%L, %L)', '44444444-4444-4444-4444-444444444444', :SAM));
 select test.raises('claim: only a guest', format('select public.claim_guest(%L, %L)', :I3, :H));
+select test.raises('claim: Sam''s link can''t take Pat', format('select public.claim_guest(%L, %L)', :I3, :PAT));
 select public.claim_guest(:I3, :SAM) = :G9 as claimed;
+select test.raises('claim: a link works once', format('select public.claim_guest(%L, %L)', :I3, :SAM));
 select test.login(:H);
 select test.eq('claim: Sam''s debt is now N''s, plus N''s own share', test.bal(:N), 120);
 select test.eq('claim: the group agrees', test.gbal(:G9, :N), -120);
@@ -541,6 +543,7 @@ select test.eq('claim: Sam has left the group, Pat stays', (select count(*) from
 reset role;
 select test.eq('claim: Sam is gone entirely', (select count(*) from public.users where id = :SAM) + (select count(*) from auth.users where id = :SAM), 0);
 select test.eq('claim: no payment to themselves left', (select count(*) from public.settlements where from_user_id = to_user_id), 0);
+select test.eq('claim: the group is told', (select count(*) from public.notifications where user_id = :H and type = 'member_joined' and body like '%“Sam”%'), 1);
 
 -- 24. Alerts from the database (031). Every notice above already went through poke_push (a no-op
 --     here, no pg_net). Which kinds to mute is your own setting only.
@@ -552,6 +555,91 @@ update public.users set push_mute = '{expenses}' where id = :B;  -- not mine: RL
 reset role;
 select test.eq('mute: mine is saved', (select cardinality(push_mute) from public.users where id = :A), 2);
 select test.eq('mute: not someone else''s', (select cardinality(push_mute) from public.users where id = :B), 0);
+
+-- 25. Review fixes (032, 033)
+reset role;
+insert into auth.users (id, email) values
+  ('99999999-0000-0000-0000-000000000011', 'r1@test.dev'),
+  ('99999999-0000-0000-0000-000000000012', 'r2@test.dev'),
+  ('99999999-0000-0000-0000-000000000013', 'r3@test.dev');
+insert into public.groups (id, name, created_by) values
+  ('99999999-0000-0000-0000-0000000000b1', 'Flat', '99999999-0000-0000-0000-000000000011'),
+  ('99999999-0000-0000-0000-0000000000b2', 'Trip', '99999999-0000-0000-0000-000000000011');
+insert into public.group_members (group_id, user_id) values
+  ('99999999-0000-0000-0000-0000000000b1', '99999999-0000-0000-0000-000000000011'),
+  ('99999999-0000-0000-0000-0000000000b1', '99999999-0000-0000-0000-000000000012'),
+  ('99999999-0000-0000-0000-0000000000b2', '99999999-0000-0000-0000-000000000011'),
+  ('99999999-0000-0000-0000-0000000000b2', '99999999-0000-0000-0000-000000000012');
+set role authenticated;
+\set R1 '''99999999-0000-0000-0000-000000000011'''
+\set R2 '''99999999-0000-0000-0000-000000000012'''
+\set R3 '''99999999-0000-0000-0000-000000000013'''
+\set GA '''99999999-0000-0000-0000-0000000000b1'''
+\set GB '''99999999-0000-0000-0000-0000000000b2'''
+select test.login(:R1);
+-- repeats can't restart in the past (run_recurring would bill every missed month at once)
+select (public.create_expense('Old gym', 40, :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 20),
+  jsonb_build_object('user_id', :R2, 'amount', 20)), :GA, p_spent_on => (current_date - interval '3 months')::date)).id as oldgym \gset
+select test.raises('repeat: can''t turn on for an old one', format('select public.set_expense_repeat(%L, %L)', :'oldgym', 'monthly'));
+select (public.create_expense('Wifi', 40, :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 20),
+  jsonb_build_object('user_id', :R2, 'amount', 20)), :GA, p_is_recurring => true, p_recurrence_interval => 'monthly')).id as wifi \gset
+select test.raises('repeat: can''t move a repeating one back', format('select public.update_expense(%L, %L, 40, %L, %L, p_spent_on => %L)',
+  :'wifi', 'Wifi', :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 20), jsonb_build_object('user_id', :R2, 'amount', 20)),
+  (current_date - interval '3 months')::date));
+update public.expenses set spent_on = current_date - 90 where id = :'wifi';
+select test.eq('repeat: nor directly', (select count(*) from public.expenses where id = :'wifi' and spent_on = current_date), 1);
+delete from public.expenses where id in (:'oldgym', :'wifi');
+-- someone taken out of an expense is told
+select (public.create_expense('Taxi', 20, :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 10),
+  jsonb_build_object('user_id', :R2, 'amount', 10)), :GA)).id as taxi \gset
+select public.update_expense(:'taxi', 'Taxi', 20, :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 20))) is not null as edited;
+reset role;
+select test.eq('edit: whoever is taken out is told', (select count(*) from public.notifications where user_id = :R2 and body like '%not in it any more%'), 1);
+set role authenticated;
+-- R2 owes 30 in Flat, R1 owes 10 in Trip: paying the 20 overall squares both groups, one notice
+select test.login(:R1);
+select public.create_expense('Rent', 60, :R1, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 30),
+  jsonb_build_object('user_id', :R2, 'amount', 30)), :GA) is not null as created;
+select test.login(:R2);
+select public.create_expense('Ferry', 20, :R2, jsonb_build_array(jsonb_build_object('user_id', :R1, 'amount', 10),
+  jsonb_build_object('user_id', :R2, 'amount', 10)), :GB) is not null as created;
+select test.eq('settle all: R2 owes 20 overall', test.bal(:R1), -20);
+reset role;
+select count(*) as before_pay from public.notifications where user_id = :R1 and type = 'payment' \gset
+set role authenticated;
+select test.raises('settle: under a cent is refused', format('select public.settle_up(%L, %L, 0.004)', :R2, :R1));
+select public.settle_up(:R2, :R1, 20) is not null as settled;
+select test.eq('settle all: Flat square', test.gbal(:GA, :R2), 0);
+select test.eq('settle all: Trip square', test.gbal(:GB, :R2), 0);
+select test.eq('settle all: square overall', test.bal(:R1), 0);
+reset role;
+select test.eq('settle all: one notice', (select count(*) from public.notifications where user_id = :R1 and type = 'payment') - :before_pay, 1);
+select test.eq('settle: no $0.00 rows', (select count(*) from public.settlements where amount <= 0), 0);
+-- what a client can't change about itself or a group
+set role authenticated;
+select test.login(:R2);
+update public.groups set created_by = :R2 where id = :GA;
+update public.users set is_guest = true, email = 'r1@test.dev' where id = :R2;
+reset role;
+select test.eq('pinned: group creator', (select count(*) from public.groups where id = :GA and created_by = :R1), 1);
+select test.eq('pinned: email and guest flag', (select count(*) from public.users where id = :R2 and email = 'r2@test.dev' and not is_guest), 1);
+-- profiles: only people you share something with
+set role authenticated;
+select test.eq('profiles: a groupmate sees me', (select count(*) from public.users where id = :R1), 1);
+select test.login(:R3);
+select test.eq('profiles: a stranger doesn''t', (select count(*) from public.users where id = :R1), 0);
+select test.eq('profiles: I see myself', (select count(*) from public.users where id = :R3), 1);
+-- deleting an account stops its repeats
+select public.create_expense('Netflix', 20, :R3, jsonb_build_array(jsonb_build_object('user_id', :R3, 'amount', 20)),
+  p_is_recurring => true, p_recurrence_interval => 'monthly') is not null as created;
+select public.prepare_account_deletion() as prepared;
+reset role;
+select test.eq('delete account: its repeats stop', (select count(*) from public.expenses where paid_by = :R3 and is_recurring), 0);
+-- every other-currency expense has its CAD amount; a CAD one's is its total
+select id as rent from public.expenses where title = 'Rent' \gset
+select test.raises('cad: required for other currencies', format('update public.expenses set currency = %L, cad_amount = null where id = %L', 'USD', :'rent'));
+update public.expenses set cad_amount = 1 where id = :'rent';
+select test.eq('cad: a CAD one is its total', (select cad_amount from public.expenses where id = :'rent'), 60);
 
 reset role;
 \echo 'money tests: all passed'

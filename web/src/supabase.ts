@@ -114,10 +114,10 @@ export const api = {
   members: async (groupId: string) =>
     (await q<{ users: AppUser }[]>(supabase.from('group_members').select(`users(${USER_COLS})`).eq('group_id', groupId))).map(r => r.users),
   /** Me + everyone I share a group or a balance with: who an expense outside groups can include. */
-  friends: async (me: string) => {
+  friends: async (me: string, also: string[] = []) => { // also: people already in the expense being edited
     const [rows, nets] = await Promise.all([q<{ users: AppUser }[]>(supabase.from('group_members').select(`users(${USER_COLS})`)), api.balances()])
     const byId = new Map(rows.map(r => [r.users.id, r.users]))
-    for (const u of await api.users([me, ...Object.keys(nets)].filter(id => !byId.has(id)))) byId.set(u.id, u)
+    for (const u of await api.users([...new Set([me, ...Object.keys(nets), ...also])].filter(id => !byId.has(id)))) byId.set(u.id, u)
     return [...byId.values()].sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : displayName(a).localeCompare(displayName(b))))
   },
   users: (ids: string[]) =>
@@ -125,12 +125,16 @@ export const api = {
   searchUsers: (query: string) => q<AppUser[]>(supabase.rpc('search_users', { query })),
   addMember: (groupId: string, userId: string) =>
     q(supabase.from('group_members').insert({ group_id: groupId, user_id: userId, role: 'member' })),
-  invite: async (groupId: string, me: string) =>
-    (await q<{ id: string }>(supabase.from('group_invites').insert({ group_id: groupId, created_by: me }).select('id').single())).id,
+  /** guestId: a link only that guest's real person can use to take their place (033). */
+  invite: async (groupId: string, me: string, guestId?: string) =>
+    (await q<{ id: string }>(supabase.from('group_invites').insert({ group_id: groupId, created_by: me, guest_id: guestId ?? null }).select('id').single())).id,
+  /** Which guest an invite was made for, if any (read after joining: members can read the group's invites). */
+  inviteGuest: async (invite: string) =>
+    (await q<{ guest_id: string | null }>(supabase.from('group_invites').select('guest_id').eq('id', invite).single())).guest_id,
   join: (invite: string) => q<string>(supabase.rpc('join_group', { p_invite: invite })),
   /** Someone without the app yet, added to a group by name (030, guest function). */
   addGuest: (groupId: string, name: string) => fn<AppUser>('guest', { groupId, name }),
-  /** "That's me": a guest of the group I just joined by invite becomes me (030). Returns the group id. */
+  /** "That's me": the guest this invite was made for becomes me (030, 033: the link is theirs, used once). Returns the group id. */
   claimGuest: (invite: string, guest: string) => q<string>(supabase.rpc('claim_guest', { p_invite: invite, p_guest: guest })),
   /** Only once square with everyone (030): leaves my groups, wipes my profile, removes the login. */
   deleteAccount: () => fn<{ deleted: boolean }>('delete-account'),

@@ -12,3 +12,6 @@ grant execute on function auth.uid() to authenticated, anon;
 create function auth.role() returns text language sql stable as
   $$ select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), 'authenticated') $$;
 grant execute on function auth.role() to authenticated, anon;
+create function auth.jwt() returns jsonb language sql stable as
+  $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+grant execute on function auth.jwt() to authenticated, anon;

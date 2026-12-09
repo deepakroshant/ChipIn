@@ -146,7 +146,7 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
       <div className="expense-actions">
         <button className="btn ghost" onClick={() => go(`/edit/${id}`)}>✏️ Edit</button>
         <button className="btn ghost" onClick={() => go(`/add?dup=${id}`)}>⧉ Duplicate</button>
-        <button className="btn ghost danger" onClick={() => setConfirm(true)}>🗑 Delete</button>
+        {(e.paid_by === me || e.group_id) && <button className="btn ghost danger" onClick={() => setConfirm(true)}>🗑 Delete</button>}
       </div>
 
       {confirm && (

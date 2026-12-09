@@ -190,6 +190,15 @@ function Balances({ me, groupId, members, nets, name, onSettle, onChanged }: {
   const [error, setError] = useState('')
   const remove = (m: AppUser) => api.removeMember(groupId, m.id)
     .then(() => { toast(`Removed ${displayName(m)}`); setRemoving(null); onChanged() }, (e: Error) => setError(e.message))
+  // A link only this guest's real person can use to take their place (033).
+  async function sendLink(m: AppUser) {
+    try {
+      const url = `${location.origin}/join/${await api.invite(groupId, me, m.id)}`
+      const text = `This ChipIn link is for ${displayName(m)}: open it to see what you owe and take over your spot.`
+      if (navigator.share) await navigator.share({ title: `ChipIn link for ${displayName(m)}`, text, url })
+      else { await navigator.clipboard.writeText(`${text} ${url}`); toast(`Link for ${displayName(m)} copied · works once, for 7 days`, { icon: '🔗' }) }
+    } catch (err) { if ((err as Error).name !== 'AbortError') setError((err as Error).message) }
+  }
   return (
     <>
       <div className="list" style={{ padding: '6px 16px' }}>
@@ -198,7 +207,8 @@ function Balances({ me, groupId, members, nets, name, onSettle, onChanged }: {
         return (
           <div key={m.id} className="bar-row">
             <div className="who">
-              <span className="who-name"><Avatar user={m} size={22} />{name(m.id)}{m.is_guest && <span className="tag">guest</span>}{c === 0 && m.id !== me && (
+              <span className="who-name"><Avatar user={m} size={22} />{name(m.id)}{m.is_guest && <><span className="tag">guest</span>
+                <button className="link-btn" onClick={() => sendLink(m)}>Send link</button></>}{c === 0 && m.id !== me && (
                 <button className="link-btn muted" onClick={() => { setError(''); setRemoving(m) }}>Remove</button>)}</span>
               <span className={`num ${c > 0 ? 'pos' : c < 0 ? 'neg' : 'muted'}`}>{formatCAD(c)}</span>
             </div>
@@ -289,7 +299,7 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
         <button className="btn ghost" disabled={!guest.trim() || adding}>{adding ? '…' : 'Add'}</button>
         {contacts && <button type="button" className="btn ghost" aria-label="Add from your contacts" onClick={fromContacts}>📇</button>}
       </form>
-      <p className="muted small" style={{ margin: '6px 4px 0' }}>Split with them now. When they join with your invite link, they pick their name and it all becomes theirs.</p>
+      <p className="muted small" style={{ margin: '6px 4px 0' }}>Split with them now. Tap “Send link” next to their name in Balances: when they open it, it all becomes theirs.</p>
       {msg && <p className="muted small">{msg}</p>}
       <ul className="list">
         {results.map(u => (

@@ -12,18 +12,23 @@ Deno.serve(async req => {
   const jwt = req.headers.get('Authorization')?.replace(/^Bearer /, '') ?? ''
   const { data } = await admin.auth.getUser(jwt)
   if (!data.user) return fail('sign in required', 401)
-  const { groupId, name } = await req.json().catch(() => ({}))
+  const { groupId, name } = (await req.json().catch(() => null)) ?? {}
   const clean = typeof name === 'string' ? name.trim().slice(0, 40) : ''
   if (!clean || typeof groupId !== 'string') return fail('Type their name.', 400)
+  // Added as the caller: the group's rules check they're a member, and the notices say who added whom.
+  const asCaller = createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'),
+    { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } })
+  const { data: mine } = await asCaller.from('group_members').select('user_id').eq('group_id', groupId).eq('user_id', data.user.id)
+  if (!mine?.length) return fail('You can only add people to your own groups.', 403)  // before making a login
+  const { count } = await admin.from('group_members').select('users!inner(is_guest)', { count: 'exact', head: true })
+    .eq('group_id', groupId).eq('users.is_guest', true)
+  if ((count ?? 0) >= 20) return fail('This group already has 20 people without the app. Send them a link instead.', 400)
 
   const { data: made, error } = await admin.auth.admin.createUser({
     email: `guest-${crypto.randomUUID()}@guest.invalid`, email_confirm: true, user_metadata: { name: clean },
   })
   if (error || !made.user) return fail("Couldn't add them. Try again.", 500)
   const id = made.user.id
-  // Added as the caller: the group's insert rule checks they're a member, and the notices say who added whom.
-  const asCaller = createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'),
-    { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } })
   const { data: guest } = await admin.from('users').update({ is_guest: true }).eq('id', id)
     .select('id,name,username,email,interac_contact,is_guest').single()
   const { error: joined } = await asCaller.from('group_members').insert({ group_id: groupId, user_id: id, role: 'member' })

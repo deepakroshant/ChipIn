@@ -125,7 +125,8 @@ export function OfflineBar() {
 }
 
 /** Something changed (a notice arrived, a payment was deleted): every loaded screen fetches again. */
-export const refresh = () => dispatchEvent(new Event('chipin:refresh'))
+let refreshTimer = 0
+export const refresh = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => dispatchEvent(new Event('chipin:refresh')), 300) } // a burst of notices: one refetch
 
 /** Load data with loading + error state; `reload` re-runs it. Also re-runs on refresh() and when the app
  *  comes back to the front. A failed re-run keeps what's on screen; errors show only when there's nothing yet. */
@@ -437,7 +438,7 @@ export function SettleSheet({ me, from, to, cents, groupId, onClose, onDone }: {
   const [error, setError] = useState('')
   const value = toCents(amount)
   const iPay = from?.id === me
-  const interacTo = to?.interac_contact || to?.email
+  const interacTo = to?.interac_contact || (to?.email?.endsWith('.invalid') ? undefined : to?.email) // not a guest's or deleted user's stand-in
   const mailto = iPay && interacTo && value
     ? `mailto:${interacTo}?subject=${encodeURIComponent(`Interac e-Transfer: ${formatCAD(value)}`)}&body=${encodeURIComponent(
       `Hi ${displayName(to)},\n\nI'm sending ${formatCAD(value)} by Interac e-Transfer to settle up on ChipIn.\n`)}`
