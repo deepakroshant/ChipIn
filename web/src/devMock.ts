@@ -13,6 +13,7 @@ const users: AppUser[] = [
   { id: ROOMIE, name: 'Anshul', username: 'anshul', email: 'anshul@example.com', interac_contact: 'anshul@example.com' },
   { id: MIHIR, name: 'Mihir', username: 'mihir', email: 'mihir@example.com', interac_contact: null },
 ]
+const STRANGER: AppUser = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', name: 'Priya', username: 'priya', email: 'priya@example.com', interac_contact: null } // not anyone's friend yet
 const groups: Record<string, unknown>[] = [{ id: G, name: 'Roommates', emoji: '🏠', colour: '#A594FF', created_by: ME, budget: 400 }]
 const [X1, X2, X3, X4, X5] = [1, 2, 3, 4, 5].map(n => `00000000-0000-4000-8000-00000000000${n}`)
 const day = (n: number) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA')
@@ -63,7 +64,7 @@ export function installDevMock(supabaseUrl: string) {
       items: [{ name: 'Margherita', price: 19 }, { name: 'Diavola', price: 21 }, { name: 'Caesar salad', price: 12 }] })
     if (path === '/functions/v1/push') return json({ sent: 0 })
     if (path === '/functions/v1/guest') {
-      const u = { id: crypto.randomUUID(), name: body.name, username: null, email: 'guest@guest.invalid', interac_contact: null, is_guest: true }
+      const u = { id: crypto.randomUUID(), name: body.name, username: null, email: 'guest@guest.invalid', interac_contact: null, is_guest: true, guest_of: body.groupId ? null : ME }
       users.push(u)
       return json(u)
     }
@@ -77,7 +78,13 @@ export function installDevMock(supabaseUrl: string) {
     if (path.startsWith('/auth/')) return json({ user: { id: ME } })
     if (path === 'rpc/get_balances') return json([{ user_id: ROOMIE, net: 43.45 }, { user_id: MIHIR, net: 0 }].filter(r => r.net))
     if (path === 'rpc/group_balances') return json([{ user_id: ME, net: 43.45 }, { user_id: ROOMIE, net: -43.45 }, { user_id: MIHIR, net: 0 }])
-    if (path === 'rpc/search_users') return json(users.filter(u => u.id !== ME && u.name.toLowerCase().includes(String(body.query).toLowerCase())))
+    if (path === 'rpc/search_users') { // whole email or @username only (035)
+      const q = String(body.query).trim().toLowerCase()
+      return json([...users, STRANGER].filter(u => u.id !== ME && !u.is_guest && (u.email === q || u.username === q.replace(/^@/, ''))).slice(0, 1))
+    }
+    if (path === 'rpc/guest_link') return json(crypto.randomUUID())
+    if (path === 'rpc/peek_guest_link') return json([{ guest_name: 'Kim', sender_name: 'Anshul' }])
+    if (path === 'rpc/claim_guest_link') return json(null)
     if (path === 'rpc/create_expense' || path === 'rpc/update_expense') {
       const id: string = body.p_id ?? crypto.randomUUID()
       const old = expenses.find(e => e.id === id)

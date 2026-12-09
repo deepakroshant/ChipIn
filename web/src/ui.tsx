@@ -75,6 +75,16 @@ export async function coin() {
 type Toast = { id: number; text: string; icon?: string; url?: string | null; out?: boolean }
 let toastId = 0
 /** A short pop-up at the top: "Payment recorded", or a new notice while ChipIn is open. Tap opens `url`. */
+/** Send a guest I added outside groups their one-use link (035): whoever opens it takes their place. */
+export async function shareGuestLink(u: AppUser) {
+  try {
+    const url = `${location.origin}/claim/${await api.guestLink(u.id)}`
+    const text = `I added you to ChipIn as ${displayName(u)}. Open this to see what we split and make it yours.`
+    if (navigator.share) await navigator.share({ title: `ChipIn link for ${displayName(u)}`, text, url })
+    else { await navigator.clipboard.writeText(`${text} ${url}`); toast(`Link for ${displayName(u)} copied · works once, for 30 days`, { icon: '🔗' }) }
+  } catch (err) { if ((err as Error).name !== 'AbortError') toast((err as Error).message, { icon: '⚠️' }) }
+}
+
 export function toast(text: string, opts: { icon?: string; url?: string | null; money?: boolean } = {}) {
   dispatchEvent(new CustomEvent('chipin:toast', { detail: { id: ++toastId, text, ...opts } }))
   buzz()

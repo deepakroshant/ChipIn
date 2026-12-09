@@ -69,6 +69,7 @@ function Screens() {
   let m: RegExpMatchArray | null
   if ((m = loc.path.match(new RegExp(`^/g/${ID}$`)))) return <GroupScreen key={m[1]} me={me} groupId={m[1]} />
   if ((m = loc.path.match(new RegExp(`^/join/${ID}$`)))) return <Join inviteId={m[1]} />
+  if ((m = loc.path.match(new RegExp(`^/claim/${ID}$`)))) return <Claim link={m[1]} />
   if ((m = loc.path.match(new RegExp(`^/p/${ID}$`)))) return <Person key={m[1]} me={me} id={m[1]} />
   if ((m = loc.path.match(new RegExp(`^/e/${ID}$`)))) return <ExpenseScreen key={m[1]} me={me} id={m[1]} />
   if ((m = loc.path.match(new RegExp(`^/edit/${ID}$`)))) return <AddExpense key={m[1]} me={me} search="" editId={m[1]} />
@@ -169,6 +170,30 @@ function Login() {
         {mode === 'in' && <button type="button" className="link-btn muted" onClick={magicLink}>Email me a sign-in link instead</button>}
         {mode === 'in' && <button type="button" className="link-btn muted" onClick={forgot}>Forgot password?</button>}
       </div>
+    </main>
+  )
+}
+
+/** A link for a guest added outside groups (035): "Are you Kim?", then what was split with Kim is mine. */
+function Claim({ link }: { link: string }) {
+  const [error, setError] = useState('')
+  const [peek, setPeek] = useState<{ guest_name: string; sender_name: string } | null>()
+  useEffect(() => { api.peekGuestLink(link).then(setPeek, (e: Error) => setError(e.message)) }, [link])
+  const claim = () => api.claimGuestLink(link).then(() => { toast("It's yours now", { icon: '👋' }); go('/', true) }, (e: Error) => setError(e.message))
+  if (peek === undefined && !error) return <main className="app center"><p className="muted">Opening your link…</p></main>
+  if (!peek) return (
+    <main className="app center">
+      <p className="error">{error || 'This link has expired or was already used.'}</p>
+      <button className="btn" onClick={() => go('/', true)}>Go home</button>
+    </main>
+  )
+  return (
+    <main className="app">
+      <header className="top"><h1>Are you {peek.guest_name}?</h1></header>
+      <p className="muted">{peek.sender_name} added {peek.guest_name} to ChipIn before they had it. If that's you, what you split and any payments become yours.</p>
+      <button className="btn block" onClick={claim}>That's me</button>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn ghost block" style={{ marginTop: 8 }} onClick={() => go('/', true)}>No, that's not me</button>
     </main>
   )
 }

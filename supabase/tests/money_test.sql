@@ -177,8 +177,11 @@ reset role; update public.users set name = 'Bobby' where email = 'b@test.dev'; s
 select test.login(:S);
 select test.eq('partial email finds nobody', (select count(*) from public.search_users('test.dev')), 0);
 select test.eq('exact email finds the person', (select count(*) from public.search_users('b@test.dev')), 1);
-select test.eq('name match masks the email',
-  (select count(*) from public.search_users('bob') where email = 'b•••@test.dev' and interac_contact is null), 1);
+select test.eq('part of a name finds nobody (035)', (select count(*) from public.search_users('bob')), 0);
+reset role; update public.users set username = 'bobby' where email = 'b@test.dev'; set role authenticated;
+select test.eq('whole @username finds them, email masked',
+  (select count(*) from public.search_users('@Bobby') where email = 'b•••@test.dev' and interac_contact is null), 1);
+select test.eq('part of a username finds nobody', (select count(*) from public.search_users('bob')), 0);
 
 -- 13. update_expense (022): edit swaps the splits in one go; outsiders can't edit
 select test.login(:A);
@@ -650,6 +653,43 @@ select id as rent from public.expenses where title = 'Rent' \gset
 select test.raises('cad: required for other currencies', format('update public.expenses set currency = %L, cad_amount = null where id = %L', 'USD', :'rent'));
 update public.expenses set cad_amount = 1 where id = :'rent';
 select test.eq('cad: a CAD one is its total', (select cad_amount from public.expenses where id = :'rent'), 60);
+
+-- 24. guests outside groups (035): only whoever added them sees them and sends the link; one use
+reset role;
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('77777777-0000-0000-0000-000000000001', 'o1@test.dev', '{}'),
+  ('77777777-0000-0000-0000-000000000002', 'o2@test.dev', '{}'),
+  ('77777777-0000-0000-0000-000000000003', 'guest-3@guest.invalid', '{"name": "Kim"}');
+update public.users set is_guest = true, guest_of = '77777777-0000-0000-0000-000000000001' where id = '77777777-0000-0000-0000-000000000003';
+set role authenticated;
+\set O1 '''77777777-0000-0000-0000-000000000001'''
+\set O2 '''77777777-0000-0000-0000-000000000002'''
+\set KIM '''77777777-0000-0000-0000-000000000003'''
+select test.login(:O2);
+select test.eq('outside guest: a stranger can''t see them', (select count(*) from public.users where id = :KIM), 0);
+select test.raises('outside guest: only whoever added them sends a link', format('select public.guest_link(%L)', :KIM));
+select test.login(:O1);
+select test.eq('outside guest: whoever added them sees them', (select count(*) from public.users where id = :KIM), 1);
+select public.create_expense('Concert', 80, :O1, jsonb_build_array(
+  jsonb_build_object('user_id', :O1, 'amount', 40), jsonb_build_object('user_id', :KIM, 'amount', 40))) is not null as created;
+select test.eq('outside guest: Kim owes 40', test.bal(:KIM), 40);
+select public.guest_link(:KIM) as kim_link \gset
+select test.raises('outside guest: not claimed by whoever sent it', format('select public.claim_guest_link(%L)', :'kim_link'));
+select test.login(:O2);
+select test.eq('outside guest: the link says who', (select count(*) from public.peek_guest_link(:'kim_link') where guest_name = 'Kim'), 1);
+select public.claim_guest_link(:'kim_link');
+select test.raises('outside guest: a link works once', format('select public.claim_guest_link(%L)', :'kim_link'));
+select test.login(:O1);
+select test.eq('outside guest: Kim''s debt is O2''s now', test.bal(:O2), 40);
+select test.eq('outside guest: O1 is told', (select count(*) from public.notifications where user_id = :O1 and type = 'member_joined'), 1);
+reset role;
+select test.eq('outside guest: the guest login is gone', (select count(*) from auth.users where id = :KIM), 0);
+update public.users set guest_of = :O2 where id = :O1;  -- as the owner: allowed
+set role authenticated;
+select test.login(:O1);
+update public.users set guest_of = null, is_guest = true where id = :O1;
+reset role;
+select test.eq('pinned: guest_of', (select count(*) from public.users where id = :O1 and guest_of = :O2 and not is_guest), 1);
 
 reset role;
 \echo 'money tests: all passed'

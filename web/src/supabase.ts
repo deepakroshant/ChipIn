@@ -4,7 +4,7 @@ import { fromCents, type Cents } from './money'
 export const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 export type AppUser = {
-  id: string; name: string; username: string | null; email: string; interac_contact: string | null; is_guest?: boolean
+  id: string; name: string; username: string | null; email: string; interac_contact: string | null; is_guest?: boolean; guest_of?: string | null // guest_of: who added this guest outside groups (035)
   avatar_url?: string | null; push_mute?: string[] // push_mute: alert kinds turned off (031), only loaded by api.me
 }
 export type Group = { id: string; name: string; emoji: string; colour: string; created_by: string; budget?: number | null }
@@ -30,7 +30,7 @@ export type Notice = { id: string; type: string; reference_id: string | null; ac
 export type Settlement = { id: string; from_user_id: string; to_user_id: string; amount: number; group_id: string | null; method: string; settled_at: string }
 type Net = { user_id: string; net: number }
 
-const USER_COLS = 'id,name,username,email,interac_contact,is_guest,avatar_url'
+const USER_COLS = 'id,name,username,email,interac_contact,is_guest,guest_of,avatar_url'
 export const toCentsN = (n: number): Cents => Math.round(n * 100)
 /** A share in CAD cents: shares are stored in the expense's currency (owed × cad_amount / total_amount). */
 type Totals = { total_amount: number; cad_amount: number } | null
@@ -133,8 +133,13 @@ export const api = {
   inviteGuest: async (invite: string) =>
     (await q<{ guest_id: string | null }>(supabase.from('group_invites').select('guest_id').eq('id', invite).single())).guest_id,
   join: (invite: string) => q<string>(supabase.rpc('join_group', { p_invite: invite })),
-  /** Someone without the app yet, added to a group by name (030, guest function). */
-  addGuest: (groupId: string, name: string) => fn<AppUser>('guest', { groupId, name }),
+  /** Someone without the app yet, added by name (030, guest function): to a group, or with no group as my guest (035). */
+  addGuest: (groupId: string | null, name: string) => fn<AppUser>('guest', { groupId, name }),
+  /** A one-use link for a guest I added outside groups; whoever opens it can take their place (035). */
+  guestLink: (guest: string) => q<string>(supabase.rpc('guest_link', { p_guest: guest })),
+  peekGuestLink: async (link: string) =>
+    (await q<{ guest_name: string; sender_name: string }[]>(supabase.rpc('peek_guest_link', { p_link: link })))[0] ?? null,
+  claimGuestLink: (link: string) => q<null>(supabase.rpc('claim_guest_link', { p_link: link })),
   /** "That's me": the guest this invite was made for becomes me (030, 033: the link is theirs, used once). Returns the group id. */
   claimGuest: (invite: string, guest: string) => q<string>(supabase.rpc('claim_guest', { p_invite: invite, p_guest: guest })),
   /** Only once square with everyone (030): leaves my groups, wipes my profile, removes the login. */

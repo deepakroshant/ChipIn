@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CURRENCIES, equalSplit, formatCAD, formatMoney, fromCents, itemSplit, parseAddParams, toCadCents, toCents, weightedSplit, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Repeat, type SplitType } from './supabase'
 import { NewGroup } from './Tabs'
-import { Avatar, CATEGORIES, Oops, Skeleton, back, catEmoji, go, takeSharedPhoto, toJpegBase64, toast, useLoad } from './ui'
+import { Avatar, CATEGORIES, Oops, Skeleton, back, catEmoji, go, shareGuestLink, takeSharedPhoto, toJpegBase64, toast, useLoad } from './ui'
 
 type Initial = {
   amount: string; title: string; groupId: string; spentOn: string; paidBy: string; category: string
@@ -109,7 +109,8 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
   const fmt = (c: Cents) => formatMoney(c, currency)
   const whoFor = (it: Item) => (it.who ?? included).filter(id => included.includes(id))
   function itemsFor() { return (items ?? []).map(it => ({ cents: it.cents, who: whoFor(it) })) }
-  const people = members.data ?? []
+  const [added, setAdded] = useState<AppUser[]>([]) // found or made with Add someone (outside groups only)
+  const people = [...(members.data ?? []), ...(gid === NONE ? added.filter(a => !members.data?.some(p => p.id === a.id)) : [])]
   const included = people.filter(p => !picked || picked.includes(p.id)).map(p => p.id)
   const num = (s: string | undefined, d: number) => (s === undefined || s === '' ? d : Number(s) || 0)
   // a blank % box means the even share shown as its placeholder
@@ -340,10 +341,10 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
             </label>
           )
         })}
-        {people.length === 1 && (gid === NONE
-          ? <p className="muted small">You haven't split with anyone yet. Make a group and invite them first.</p>
-          : <p className="muted small">Only you are in this group so far.{' '}
-            <button type="button" className="link-btn" onClick={() => go(`/g/${gid}`)}>Invite people →</button></p>)}
+        {gid === NONE
+          ? <AddSomeone onAdd={u => { setAdded(a => [...a, u]); setPicked([...included, u.id]) }} />
+          : people.length === 1 && <p className="muted small">Only you are in this group so far.{' '}
+            <button type="button" className="link-btn" onClick={() => go(`/g/${gid}`)}>Invite people →</button></p>}
         {mode === 'exact' && <p className={`small num ${assigned === total ? 'muted' : 'neg'}`}>{fmt(assigned)} of {fmt(total)} assigned</p>}
         {mode === 'percent' && <p className={`small num ${Math.abs(pctSum - 100) <= 0.01 ? 'muted' : 'neg'}`}>{+pctSum.toFixed(2)}% of 100%</p>}
       </>}
@@ -357,5 +358,78 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
       {newGroup && <NewGroup me={me} onClose={() => setNewGroup(false)}
         onCreated={g => { setNewGroup(false); setGroupId(g.id); setPicked(null); groups.reload() }} />}
     </main>
+  )
+}
+
+/**
+ * Outside groups: add someone by their whole email or @username (no partial matches, 035), or if nobody
+ * has that, invite them to ChipIn or add them by name as your guest and send them their link.
+ */
+function AddSomeone({ onAdd }: { onAdd: (u: AppUser) => void }) {
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState<AppUser | null>()  // undefined: not looked yet; null: nobody has that
+  const [guestName, setGuestName] = useState('')
+  const [guest, setGuest] = useState<AppUser | null>(null)  // just added: offer their link
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const q = query.trim()
+  const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q)
+
+  async function find(e: React.FormEvent) {
+    e.preventDefault()
+    setMsg(''); setGuest(null); setBusy(true)
+    try {
+      const u = (await api.searchUsers(q))[0] ?? null
+      setFound(u)
+      if (!u) setGuestName(isEmail || q.startsWith('@') ? '' : q)
+    } catch (err) { setMsg((err as Error).message) }
+    setBusy(false)
+  }
+  function reset() { setQuery(''); setFound(undefined); setGuestName('') }
+  function add(u: AppUser) { onAdd(u); toast(`Added ${displayName(u)}`, { icon: '👋' }); reset() }
+  async function addGuest() {
+    setMsg(''); setBusy(true)
+    try { const u = await api.addGuest(null, guestName.trim()); onAdd(u); setGuest(u); reset() } catch (err) { setMsg((err as Error).message) }
+    setBusy(false)
+  }
+  async function invite() {
+    const text = "I'm splitting costs on ChipIn. Join me here:"
+    try {
+      if (navigator.share) await navigator.share({ title: 'Join me on ChipIn', text, url: location.origin })
+      else if (isEmail) location.href = `mailto:${encodeURIComponent(q)}?subject=${encodeURIComponent('Join me on ChipIn')}&body=${encodeURIComponent(`${text} ${location.origin}`)}`
+      else { await navigator.clipboard.writeText(`${text} ${location.origin}`); toast('Invite copied. Paste it in your chat.', { icon: '📋' }) }
+    } catch { /* share sheet closed */ }
+  }
+
+  return (
+    <div className="card" style={{ padding: 12, marginTop: 8 }}>
+      <form onSubmit={find} style={{ display: 'flex', gap: 8 }}>
+        <input className="input" placeholder="Add someone: email or @username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+          value={query} onChange={e => { setQuery(e.target.value); setFound(undefined) }} aria-label="Their whole email or @username" />
+        <button className="btn ghost" disabled={q.length < 2 || busy}>{busy && found === undefined ? '…' : 'Find'}</button>
+      </form>
+      {found === undefined && !guest && <p className="muted small" style={{ margin: '6px 2px 0' }}>Type their whole email or @username.</p>}
+      {found && (
+        <button type="button" className="row" onClick={() => add(found)}>
+          <Avatar user={found} size={28} />
+          <span className="main"><span className="title">{displayName(found)}</span><span className="sub">{found.username ? `@${found.username}` : found.email}</span></span>
+          <span className="btn small">Add</span>
+        </button>
+      )}
+      {found === null && <>
+        <p className="muted small" style={{ margin: '8px 2px' }}>No ChipIn account has that {isEmail ? 'email' : 'email or @username'}.</p>
+        <button type="button" className="btn ghost block" onClick={invite}>Invite them to ChipIn</button>
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <input className="input" placeholder="Or add them by name" maxLength={40} value={guestName}
+            onChange={e => setGuestName(e.target.value)} aria-label="Their name, to add them without an account" />
+          <button type="button" className="btn ghost" disabled={!guestName.trim() || busy} onClick={addGuest}>{busy ? '…' : 'Add'}</button>
+        </div>
+      </>}
+      {guest && <>
+        <p className="muted small" style={{ margin: '8px 2px' }}>Added {displayName(guest)}. Send them their link: when they open it, what you split becomes theirs.</p>
+        <button type="button" className="btn ghost block" onClick={() => shareGuestLink(guest)}>Send {displayName(guest).split(' ')[0]} their link</button>
+      </>}
+      {msg && <p className="error small" role="alert">{msg}</p>}
+    </div>
   )
 }

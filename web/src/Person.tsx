@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { formatCAD, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Settlement } from './supabase'
-import { Avatar, BANKS, Oops, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, toast, useCountUp, useLoad } from './ui'
+import { Avatar, BANKS, Oops, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, shareGuestLink, toast, useCountUp, useLoad } from './ui'
 
 
 /** You and one friend: the balance, every shared expense and payment, settle / remind / pay. Port of PersonDetailView.swift. */
@@ -44,6 +44,8 @@ export default function Person({ me, id }: { me: string; id: string }) {
         <div className="eyebrow">{net > 0 ? `${first} owes you` : net < 0 ? `You owe ${first}` : 'Balance'}</div>
         <div className={`amount num ${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}`}>{net === 0 ? 'All square ✨' : formatCAD(Math.abs(shown))}</div>
         {user?.username && <div className="muted small">@{user.username}</div>}
+        {user?.guest_of === me && <div className="muted small">Not on ChipIn yet ·{' '}
+          <button type="button" className="link-btn" onClick={() => shareGuestLink(user)}>Send {first} their link</button></div>}
         <div className="hero-actions" style={{ marginTop: 14, gridTemplateColumns: net > 0 ? '1fr 1fr' : '1fr' }}>
           <button className="btn" disabled={!net} onClick={() => setSettle(true)}>✅ Settle up</button>
           {net > 0 && <button className="btn ghost" onClick={remind}>📣 Remind</button>}

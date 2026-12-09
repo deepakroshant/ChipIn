@@ -255,7 +255,11 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
   async function search(e: React.FormEvent) {
     e.preventDefault()
     setMsg('')
-    try { setResults(await api.searchUsers(query.trim())) } catch (err) { setMsg((err as Error).message) }
+    try {
+      const found = await api.searchUsers(query.trim())
+      setResults(found)
+      if (!found.length) setMsg('No ChipIn account has that email or @username. Add them by name below, or share the invite link.')
+    } catch (err) { setMsg((err as Error).message) }
   }
   async function add(u: AppUser) {
     try { await api.addMember(groupId, u.id); toast(`Added ${displayName(u)}`, { icon: '👋' }); setResults([]); setQuery(''); onChanged() } catch (err) { setMsg((err as Error).message) }
@@ -295,7 +299,7 @@ function Members({ me, groupId, onChanged }: { me: string; groupId: string; onCh
       <h2 className="section-title">Add people</h2>
       <button className="btn ghost block" onClick={invite}>Share invite link</button>
       <form onSubmit={search} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        <input className="input" placeholder="Name, @username or exact email" value={query}
+        <input className="input" placeholder="Their whole email or @username" autoCapitalize="none" autoCorrect="off" value={query}
           onChange={e => setQuery(e.target.value)} aria-label="Search people" />
         <button className="btn ghost" disabled={query.trim().length < 2}>Find</button>
       </form>
