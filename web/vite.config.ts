@@ -1,10 +1,18 @@
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   plugins: [
     react(),
+    // iOS 26/27's Add to Home Screen sheet often fails to download the icon from its URL and shows a
+    // plain letter instead, so the 180x180 icon is written into the page itself (adds ~21 KB of text).
+    {
+      name: 'inline-apple-touch-icon',
+      transformIndexHtml: html => html.replace('href="/apple-touch-icon.png"',
+        `href="data:image/png;base64,${readFileSync('public/apple-touch-icon.png').toString('base64')}"`),
+    },
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'script-defer', // don't hold up the first paint (Lighthouse: ~300 ms)
