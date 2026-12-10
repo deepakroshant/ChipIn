@@ -1,16 +1,61 @@
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
-import { VitePWA } from 'vite-plugin-pwa'
+import { VitePWA, type ManifestOptions } from 'vite-plugin-pwa'
 
 // iOS 26/27's Add to Home Screen sheet often fails to download icons by URL and shows a plain letter
 // instead, so the home-screen icons are written into the page and the manifest themselves.
 const png = (f: string) => `data:image/png;base64,${readFileSync(`public/${f}`).toString('base64')}`
 
+// The app manifest. Android gets it with linked icons instead (android-manifest below).
+const manifest: Partial<ManifestOptions> = {
+  id: '/',
+  name: 'ChipIn',
+  short_name: 'ChipIn',
+  description: 'Split bills with friends and roommates.',
+  start_url: '/',
+  scope: '/',
+  lang: 'en-CA',
+  display: 'standalone',
+  orientation: 'portrait',
+  categories: ['finance'],
+  background_color: '#0c0c0c',
+  theme_color: '#0c0c0c',
+  // iOS 17.4+ reads the Home Screen icon from here before the apple-touch-icon tag (see png() above).
+  icons: [
+    { src: png('apple-touch-icon.png'), sizes: '180x180', type: 'image/png', purpose: 'any' },
+    { src: png('pwa-192.png'), sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: png('pwa-512.png'), sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: png('pwa-maskable-512.png'), sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ],
+  // Android: share a receipt photo from Photos or Camera straight into a new expense (push-sw.js takes it).
+  share_target: { action: '/share-receipt', method: 'POST', enctype: 'multipart/form-data', params: { files: [{ name: 'receipt', accept: ['image/*'] }] } },
+  // Long-press the home-screen icon (Android, desktop).
+  shortcuts: [
+    { name: 'Add an expense', short_name: 'Add', url: '/add', icons: [{ src: 'pwa-192.png', sizes: '192x192', type: 'image/png' }] },
+    { name: 'Activity', url: '/activity', icons: [{ src: 'pwa-192.png', sizes: '192x192', type: 'image/png' }] },
+    { name: 'Groups', url: '/groups', icons: [{ src: 'pwa-192.png', sizes: '192x192', type: 'image/png' }] },
+  ],
+}
+
 export default defineConfig({
   plugins: [
     react(),
     { name: 'inline-apple-touch-icon', transformIndexHtml: html => html.replace('href="/apple-touch-icon.png"', `href="${png('apple-touch-icon.png')}"`) },
+    // Android builds the installed app on Google's servers, which fetch the icons by address: embedded ones
+    // left "Install" spinning forever (2026-12-09). So Android gets the same manifest with linked icons.
+    {
+      name: 'android-manifest',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'manifest-android.webmanifest', source: JSON.stringify({ ...manifest, icons: [
+          { src: '/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ] }) })
+      },
+      transformIndexHtml: html => html.replace('</body>',
+        `<script>if(/Android/i.test(navigator.userAgent)){var m=document.querySelector('link[rel=manifest]');if(m)m.href='/manifest-android.webmanifest'}</script></body>`),
+    },
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'script-defer', // don't hold up the first paint (Lighthouse: ~300 ms)
@@ -38,37 +83,10 @@ export default defineConfig({
           },
         ],
       },
-      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192.png', 'coin.mp3'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png', 'pwa-192.png', 'pwa-512.png', 'pwa-maskable-512.png', 'coin.mp3'],
       includeManifestIcons: false, // they're embedded in the manifest (png() above)
-      manifest: {
-        id: '/',
-        name: 'ChipIn',
-        short_name: 'ChipIn',
-        description: 'Split bills with friends and roommates.',
-        start_url: '/',
-        scope: '/',
-        lang: 'en-CA',
-        display: 'standalone',
-        orientation: 'portrait',
-        categories: ['finance'],
-        background_color: '#0c0c0c',
-        theme_color: '#0c0c0c',
-        // iOS 17.4+ reads the Home Screen icon from here before the apple-touch-icon tag (see png() above).
-        icons: [
-          { src: png('apple-touch-icon.png'), sizes: '180x180', type: 'image/png', purpose: 'any' },
-          { src: png('pwa-192.png'), sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: png('pwa-512.png'), sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: png('pwa-maskable-512.png'), sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-        // Android: share a receipt photo from Photos or Camera straight into a new expense (push-sw.js takes it).
-        share_target: { action: '/share-receipt', method: 'POST', enctype: 'multipart/form-data', params: { files: [{ name: 'receipt', accept: ['image/*'] }] } },
-        // Long-press the home-screen icon (Android, desktop).
-        shortcuts: [
-          { name: 'Add an expense', short_name: 'Add', url: '/add', icons: [{ src: 'pwa-192.png', sizes: '192x192', type: 'image/png' }] },
-          { name: 'Activity', url: '/activity', icons: [{ src: 'pwa-192.png', sizes: '192x192', type: 'image/png' }] },
-          { name: 'Groups', url: '/groups', icons: [{ src: 'pwa-192.png', sizes: '192x192', type: 'image/png' }] },
-        ],
-      },
+      manifest,
     }),
   ],
 })
+
