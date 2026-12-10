@@ -108,10 +108,6 @@ export const api = {
   /** Leave a group, or remove someone from it (RLS: yourself, or any member of the group). */
   removeMember: (groupId: string, userId: string) =>
     q(supabase.from('group_members').delete().eq('group_id', groupId).eq('user_id', userId)),
-  /** Title search over every expense I can see. % and _ are escaped so they match literally. */
-  searchExpenses: (text: string) =>
-    q<Expense[]>(supabase.from('expenses').select('*').ilike('title', `%${text.replace(/[\\%_]/g, m => '\\' + m)}%`)
-      .order('spent_on', { ascending: false }).limit(50)),
   members: async (groupId: string) =>
     (await q<{ users: AppUser }[]>(supabase.from('group_members').select(`users(${USER_COLS})`).eq('group_id', groupId))).map(r => r.users),
   /** Me + everyone I share a group or a balance with: who an expense outside groups can include. */

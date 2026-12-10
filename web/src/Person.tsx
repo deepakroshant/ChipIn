@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { formatCAD, type Cents } from './money'
+import { formatCAD, fromCents, when, type Cents } from './money'
 import { api, displayName, toCentsN, type AppUser, type Settlement } from './supabase'
-import { Avatar, BANKS, Oops, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, shareGuestLink, toast, useCountUp, useLoad } from './ui'
+import { Avatar, BANKS, BankLink, Oops, copy, PaymentRow, PaymentSheet, SettleSheet, Skeleton, back, catEmoji, go, groupLabel, shareGuestLink, toast, useCountUp, useLoad } from './ui'
 
 
 /** You and one friend: the balance, every shared expense and payment, settle / remind / pay. Port of PersonDetailView.swift. */
@@ -59,10 +59,14 @@ export default function Person({ me, id }: { me: string; id: string }) {
             {user?.interac_contact ? <>Send {formatCAD(-net)} to <b style={{ color: 'var(--text)' }}>{user.interac_contact}</b>, then tap Settle up to record it.</>
               : <>{first} hasn't added an Interac contact yet. Ask them for it, or use their email.</>}
           </p>
+          <div className="pills" style={{ marginBottom: 8 }}>
+            {user?.interac_contact && <button type="button" onClick={() => copy(user.interac_contact!, user.interac_contact!)}>📋 Copy email</button>}
+            <button type="button" onClick={() => copy(fromCents(-net), formatCAD(-net))}>📋 Copy amount</button>
+          </div>
           <div className="bank-grid">
-            {BANKS.map(([name, app, web]) => (
+            {BANKS.map(([name, , web]) => (
               <span key={name} className="bank">
-                <a href={app}>{name}</a>
+                <BankLink name={name} contact={user?.interac_contact ?? undefined} />
                 <a className="muted small" href={web} target="_blank" rel="noreferrer">website</a>
               </span>
             ))}
@@ -78,7 +82,7 @@ export default function Person({ me, id }: { me: string; id: string }) {
               <span className="emoji">{catEmoji(e.category)}</span>
               <span className="main">
                 <span className="title">{e.title}</span>
-                <span className="sub">{e.paid_by === me ? 'You paid' : `${first} paid`} {formatCAD(toCentsN(e.cad_amount))} · {new Date(e.spent_on + 'T12:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}</span>
+                <span className="sub">{e.paid_by === me ? 'You paid' : `${first} paid`} {formatCAD(toCentsN(e.cad_amount))} · <i className="when">{when(e.spent_on, e.created_at)}</i></span>
               </span>
               <Delta cents={delta} who={first} />
             </button>

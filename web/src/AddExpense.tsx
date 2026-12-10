@@ -12,6 +12,7 @@ type Initial = {
 const REPEATS: [Repeat, string][] = [['', 'Never'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']]
 const today = () => new Date().toLocaleDateString('en-CA')
 const NONE = 'none' // "No group": split with friends directly
+const PICK = 'pick' // "A group" tapped, none chosen yet
 type Item = { name: string; cents: Cents; who: string[] | null } // who null = everyone in the split
 
 /**
@@ -99,7 +100,9 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
   const templates = useLoad(() => api.templates(me), [me])
   const [saved, setSaved] = useState(false)
   // Default to the only group, so the roommate case is zero taps.
-  const gid = groupId || (groups.data?.length === 1 ? groups.data[0].id : '')
+  // Friends (no group) when you have no groups; your only group when you have one.
+  const gid = groupId === PICK ? '' : groupId || (groups.data?.length === 0 ? NONE : groups.data?.length === 1 ? groups.data[0].id : '')
+  const [groupQuery, setGroupQuery] = useState('')
   // Outside groups: friends, plus whoever was in the expense being edited or duplicated.
   const members = useLoad(() => (gid === NONE ? api.friends(me, [...(initial.picked ?? []), initial.paidBy]) : gid ? api.members(gid) : Promise.resolve([] as AppUser[])), [gid])
 
@@ -111,7 +114,8 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
   function itemsFor() { return (items ?? []).map(it => ({ cents: it.cents, who: whoFor(it) })) }
   const [added, setAdded] = useState<AppUser[]>([]) // found or made with Add someone (outside groups only)
   const people = [...(members.data ?? []), ...(gid === NONE ? added.filter(a => !members.data?.some(p => p.id === a.id)) : [])]
-  const included = people.filter(p => !picked || picked.includes(p.id)).map(p => p.id)
+  const sel = picked ?? (gid === NONE ? [me] : null) // with friends, start with just you; in a group, everyone
+  const included = people.filter(p => !sel || sel.includes(p.id)).map(p => p.id)
   const num = (s: string | undefined, d: number) => (s === undefined || s === '' ? d : Number(s) || 0)
   // a blank % box means the even share shown as its placeholder
   const even = included.length ? +(100 / included.length).toFixed(2) : 0
@@ -252,16 +256,24 @@ function ExpenseForm({ me, initial, editId, fromShortcut, duplicate, shared }: {
         </div>
       </div>
 
-      <div className="field"><span>Group{editId && ' (can’t change when editing)'}</span>
-        <div className="pick-rail" role="radiogroup" aria-label="Group">
-          {groups.data?.filter(g => !editId || g.id === gid).map(g => (
-            <button key={g.id} type="button" role="radio" aria-checked={gid === g.id} className="pick group" disabled={!!editId}
-              onClick={() => { setGroupId(g.id); setPicked(null) }}>{g.emoji} {g.name}</button>
-          ))}
-          {(!editId || gid === NONE) && <button type="button" role="radio" aria-checked={gid === NONE} className="pick group" disabled={!!editId}
-            onClick={() => { setGroupId(NONE); setPicked([me]) }}>👤 No group</button>}
-          {!editId && <button type="button" className="pick add" onClick={() => setNewGroup(true)}>＋ New group</button>}
+      <div className="field"><span>Split with{editId && ' (can’t change when editing)'}</span>
+        <div className="pills" role="radiogroup" aria-label="Split with">
+          <button type="button" role="radio" aria-checked={gid === NONE} disabled={!!editId}
+            onClick={() => { setGroupId(NONE); setPicked([me]) }}>👤 Friends</button>
+          <button type="button" role="radio" aria-checked={gid !== NONE} disabled={!!editId}
+            onClick={() => { if (gid === NONE) { setGroupId(groups.data?.length === 1 ? groups.data[0].id : PICK); setPicked(null) } }}>👥 A group</button>
         </div>
+        {gid !== NONE && <>
+          {!editId && (groups.data?.length ?? 0) > 5 && <input className="input search" type="search" placeholder="🔍  Find a group" value={groupQuery}
+            onChange={e => setGroupQuery(e.target.value)} aria-label="Find a group" style={{ marginTop: 8 }} />}
+          <div className="pick-rail" role="radiogroup" aria-label="Group" style={{ marginTop: 8 }}>
+            {groups.data?.filter(g => (editId ? g.id === gid : g.name.toLowerCase().includes(groupQuery.trim().toLowerCase()))).map(g => (
+              <button key={g.id} type="button" role="radio" aria-checked={gid === g.id} className="pick group" disabled={!!editId}
+                onClick={() => { setGroupId(g.id); setPicked(null) }}>{g.emoji} {g.name}</button>
+            ))}
+            {!editId && <button type="button" className="pick add" onClick={() => setNewGroup(true)}>＋ New group</button>}
+          </div>
+        </>}
       </div>
 
       <div className="field"><span>When</span>

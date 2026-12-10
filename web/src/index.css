@@ -277,8 +277,8 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--accent); outline-o
 .pick-rail { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 4px; scrollbar-width: none; } /* no snapping: it scrolled short rows on load, cutting off the first chip */
 .pick-rail::-webkit-scrollbar { display: none; }
 .pick { flex: none; scroll-snap-align: start; border: 1px solid transparent; background: var(--card); color: var(--text); padding: 9px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: all .25s var(--ease); }
-.pick[aria-checked="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); font-weight: 600; }
-.pick.group[aria-checked="true"] { color: var(--violet); background: color-mix(in srgb, var(--violet) 16%, transparent); border-color: color-mix(in srgb, var(--violet) 45%, transparent); }
+.pick[aria-checked="true"], .pick[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); font-weight: 600; }
+.pick.group[aria-checked="true"], .pick.group[aria-pressed="true"] { color: var(--violet); background: color-mix(in srgb, var(--violet) 16%, transparent); border-color: color-mix(in srgb, var(--violet) 45%, transparent); }
 .pick:disabled { cursor: default; }
 .pick.add { color: var(--accent); background: none; border: 1px dashed color-mix(in srgb, var(--accent) 50%, transparent); }
 .pick.day { display: grid; justify-items: center; gap: 1px; min-width: 54px; padding: 8px 6px; border-radius: 14px; }
@@ -306,7 +306,7 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--accent); outline-o
 .bank-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .bank { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--elevated); }
 .bank a:first-child { color: var(--text); font-weight: 600; text-decoration: none; }
-button.bank { border: 0; color: var(--text); font-weight: 600; cursor: pointer; justify-content: center; }
+button.bank, a.pick-bank { border: 0; text-decoration: none; color: var(--text); font-weight: 600; cursor: pointer; justify-content: center; }
 .search { margin: 4px 0 10px; }
 .unit-input { position: relative; width: 78px; flex: none; }
 .unit-input .input { padding-right: 24px; text-align: right; }
@@ -395,7 +395,7 @@ button.bank { border: 0; color: var(--text); font-weight: 600; cursor: pointer; 
 
 /* Press feedback */
 .row, .btn, .fab, .icon-btn, .emoji, .round-btn, .pick, .pills button, button.bank, .rail-card, .tab { transition: transform .1s var(--ease), background-color .15s, opacity .15s, color .15s, border-color .15s; }
-.btn:active:not(:disabled), .fab:active, .icon-btn:active, .round-btn:active, .pick:active, .pills button:active, button.bank:active, .rail-card:active, .tab:active { transform: scale(.95); }
+.btn:active:not(:disabled), .fab:active, .icon-btn:active, .round-btn:active, .pick:active, .pills button:active, button.bank:active, a.pick-bank:active, .rail-card:active, .tab:active { transform: scale(.95); }
 button.row:active { transform: scale(.985); opacity: .7; }
 
 /* Screen-to-screen: slide like a native push (View Transitions API, see go() in ui.tsx) */
@@ -426,3 +426,17 @@ button.row:active { transform: scale(.985); opacity: .7; }
 .who-name { display: inline-flex; align-items: center; gap: 7px; }
 .toggle-row.kind { padding: 12px 0; }
 .toggle-row.kind + .toggle-row.kind { border-top: 1px solid var(--divider); }
+
+/* Pull to refresh: a small orange ring that slides down and spins once you let go */
+.ptr { position: fixed; top: calc(env(safe-area-inset-top) + 8px); left: 50%; z-index: 50; width: 34px; height: 34px; display: grid; place-items: center;
+  margin-left: -17px; border-radius: 50%; background: var(--elevated); color: var(--accent); font-weight: 700; box-shadow: 0 4px 14px rgb(0 0 0 / .4);
+  opacity: var(--p); transform: translateY(calc(var(--p) * 18px)) rotate(calc(var(--p) * 270deg)); }
+.ptr.busy { opacity: 1; animation: ptr-spin .7s linear infinite; }
+@keyframes ptr-spin { to { transform: translateY(18px) rotate(360deg); } }
+
+.when { font-style: italic; }
+
+.search-btn { display: block; width: 100%; text-align: left; color: var(--text-3); cursor: pointer; }
+.date-range { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.date-range label { display: grid; gap: 4px; }
+.pick-rail .pick .avatar { vertical-align: middle; }

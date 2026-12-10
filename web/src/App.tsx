@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, api, displayName, type AppUser, type Notice } from './supabase'
 import { pushOn, syncPush } from './push'
-import { NOTICE_ICON, OfflineBar, PasswordForm, TabBar, Toasts, clearLoaded, coin, go, noticeUrl, refresh, toast, useLocation } from './ui'
+import { NOTICE_ICON, OfflineBar, PasswordForm, PullToRefresh, TabBar, Toasts, clearLoaded, coin, go, noticeUrl, refresh, toast, useLocation } from './ui'
 import Home from './Home'
 import GroupScreen from './Group'
 import AddExpense from './AddExpense'
 import ExpenseScreen from './Expense'
 import Person from './Person'
 import { ImportSplitwise, Onboarding, ShortcutGuide, Wrapped } from './More'
-import { Activity, Groups, Insights, Profile } from './Tabs'
+import { Activity, Groups, Insights, Profile, Search } from './Tabs'
 
 const ID = '([0-9a-f-]{36})'
 // Read before supabase-js swaps the reset link's #access_token…&type=recovery for a session.
@@ -18,11 +18,11 @@ const DEMO = import.meta.env.DEV && sessionStorage.getItem('mock') === '1'
 const TAB_SCREENS: Record<string, (p: { me: string }) => React.ReactElement> = { '/': Home, '/activity': Activity, '/groups': Groups, '/insights': Insights }
 
 export default function App() {
-  return <><Screens /><Toasts /><OfflineBar /></>
+  return <><PullToRefresh /><Screens /><Toasts /><OfflineBar /></>
 }
 
-/** A new notice while ChipIn is open pops up, unless this phone shows it as an alert already. */
-const popUp = (n: Notice) => { if (n.type === 'expense_added' || n.type === 'payment') coin(); pushOn().then(on => on || toast(n.body ?? 'Something changed', { icon: NOTICE_ICON[n.type] ?? '🔔', url: noticeUrl(n) }), () => {}) }
+/** A new notice while ChipIn is open pops up (unless turned off in Profile, or this phone shows it as an alert already). */
+const popUp = (n: Notice) => { if (n.type === 'expense_added' || n.type === 'payment') coin(); if (localStorage.getItem('popups') === 'off') return; pushOn().then(on => on || toast(n.body ?? 'Something changed', { icon: NOTICE_ICON[n.type] ?? '🔔', url: noticeUrl(n) }), () => {}) }
 
 function Screens() {
   const loc = useLocation()
@@ -46,10 +46,37 @@ function Screens() {
     if (!uid || DEMO) return
     syncPush().catch(() => {})  // lock-screen alerts (027) follow whoever is signed in here
     navigator.storage?.persist?.().catch(() => {})  // ask the browser not to clear ChipIn's saved data when space runs low
-    const ch = supabase.channel(`notices-${uid}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, p => { refresh(); popUp(p.new as Notice) })
+    // A fresh topic each time: removeChannel finishes later, and reusing the name would hand back the dying channel.
+    const listen = () => supabase.channel(`notices-${uid}-${Date.now()}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` }, p => { last = (p.new as Notice).id; refresh(); popUp(p.new as Notice) })
       .subscribe()
-    return () => { supabase.removeChannel(ch) }
+    let ch = listen()
+    // iPhone pauses the live connection in the background and it doesn't replay what it missed. So while
+    // ChipIn is on screen, look at the newest notice id every 15 s (one tiny row) and reload only if it changed.
+    // ponytail: changes that notify nobody (mine, from another phone) show on the next open; a per-user change counter if that matters.
+    let last: string | undefined
+    let alive = true
+    const check = async () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return
+      const seen = last
+      const { data } = await supabase.from('notifications').select('id').order('created_at', { ascending: false }).limit(1)
+      if (last !== seen || !alive) return  // a live notice arrived meanwhile (already refreshed), or we're gone
+      const id = (data as { id: string }[] | null)?.[0]?.id ?? ''
+      if (last !== undefined && id !== last) refresh()
+      last = id
+    }
+    const back = () => {
+      if (document.visibilityState !== 'visible') return
+      if (ch.state !== 'joined') { supabase.removeChannel(ch); ch = listen() }  // reconnect after the background
+      check()
+    }
+    check()
+    const timer = setInterval(check, 15_000)
+    document.addEventListener('visibilitychange', back); addEventListener('pageshow', back); addEventListener('online', back)
+    return () => {
+      alive = false; clearInterval(timer); supabase.removeChannel(ch)
+      document.removeEventListener('visibilitychange', back); removeEventListener('pageshow', back); removeEventListener('online', back)
+    }
   }, [uid])
 
   if (session === undefined) return null // a moment: the saved sign-in is read from this phone
@@ -75,6 +102,7 @@ function Screens() {
   if ((m = loc.path.match(new RegExp(`^/edit/${ID}$`)))) return <AddExpense key={m[1]} me={me} search="" editId={m[1]} />
   if (loc.path === '/add') return <AddExpense key={loc.search} me={me} search={loc.search} />
   if (loc.path === '/profile') return <Profile me={me} />
+  if (loc.path === '/search') return <Search me={me} />
   if (loc.path === '/wrapped') return <Wrapped me={me} />
   if (loc.path === '/import') return <ImportSplitwise me={me} />
   if (loc.path === '/shortcut') return <ShortcutGuide me={me} />

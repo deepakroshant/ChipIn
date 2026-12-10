@@ -35,7 +35,9 @@ export default function ExpenseScreen({ me, id }: { me: string; id: string }) {
 
   const { e } = data
   const name = (uid: string) => (uid === me ? 'You' : displayName(data.users[uid]))
-  const date = new Date(e.spent_on + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+  const day = new Date(e.spent_on + 'T12:00:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' })
+  const added = e.created_at && new Date(e.created_at)
+  const date = added ? <>{day} · <i className="when">added {added.toLocaleDateString('en-CA') === e.spent_on ? '' : added.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + ', '}{added.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} by {name(e.created_by ?? e.paid_by)}</i></> : day
   const mine = (emoji: string) => data.reactions.find(r => r.user_id === me && r.emoji === emoji)
   const run = async (fn: () => Promise<unknown>) => {
     setMsg('')

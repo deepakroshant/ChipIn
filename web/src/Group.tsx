@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { formatCAD, simplifyDebts, toCents, type Transfer } from './money'
+import { formatCAD, simplifyDebts, toCents, when, type Transfer } from './money'
 import { api, displayName, toCentsN, type AppUser, type Group } from './supabase'
 import { Avatar, Oops, SettleSheet, Sheet, Skeleton, back, go, toast, useCountUp, useLoad } from './ui'
 
@@ -84,7 +84,7 @@ export default function GroupScreen({ me, groupId }: { me: string; groupId: stri
                 <span className="date">{d.toLocaleString('en-CA', { month: 'short' })}<b>{d.getDate()}</b></span>
                 <span className="main">
                   <span className="title">{e.title}</span>
-                  <span className="sub">{name(e.paid_by)} paid {formatCAD(total)}</span>
+                  <span className="sub">{name(e.paid_by)} paid {formatCAD(total)} · <i className="when">{when(e.spent_on, e.created_at)}</i></span>
                 </span>
                 <span className="end num">
                   {iPaid && lent > 0 ? <span className="pos">you lent<strong>{formatCAD(lent)}</strong></span>

@@ -1,9 +1,9 @@
 // The tab screens beside Home: Activity, Groups, Insights, plus Profile. Ported from the iOS app's
 // ActivityFeedView, GroupsView, InsightsView and ProfileView (minus avatars, sounds, widgets, Face ID).
 import { useEffect, useState } from 'react'
-import { CURRENCIES, formatCAD, toCSV, type Cents } from './money'
+import { CURRENCIES, formatCAD, matches, toCSV, when, whenAt, type Cents, type Filters } from './money'
 import { api, displayName, supabase, toCentsN, type AppUser, type Expense, type Group, type Settlement } from './supabase'
-import { Avatar, InstallSheet, NOTICE_ICON, Oops, PasswordForm, PaymentRow, PaymentSheet, Sheet, Skeleton, ago, back, catEmoji, coin, go, groupLabel, noticeUrl, toJpegBase64, toast, useInstall, useLoad } from './ui'
+import { Avatar, InstallSheet, NOTICE_ICON, Oops, PasswordForm, PaymentRow, PaymentSheet, Sheet, Skeleton, back, catEmoji, coin, go, groupLabel, noticeUrl, toJpegBase64, toast, useInstall, useLoad } from './ui'
 import { ScoreCard } from './More'
 import { disablePush, enablePush, pushOn, pushSupported } from './push'
 
@@ -30,21 +30,13 @@ export function Activity({ me }: { me: string }) {
   const [pay, setPay] = useState<Settlement | null>(null)
   const [more, setMore] = useState(false)
   const [filter, setFilter] = useState<'all' | 'expenses' | 'payments'>('all')
-  const [query, setQuery] = useState('')
-  const found = useLoad(async () => {
-    const t = query.trim()
-    if (t.length < 2) return null
-    const ex = await api.searchExpenses(t)
-    return { items: ex.map(e => ({ id: e.id, at: e.created_at || e.spent_on, e }) as Item), users: byId(await api.users([...new Set(ex.map(e => e.paid_by))])) }
-  }, [query])
-  const name = (id: string) => (id === me ? 'You' : displayName(found.data?.users[id] ?? data?.users[id]))
-  const items = (found.data?.items ?? data?.items ?? []).filter(i => filter === 'all' || (filter === 'expenses' ? i.e : i.s))
+  const name = (id: string) => (id === me ? 'You' : displayName(data?.users[id]))
+  const items = (data?.items ?? []).filter(i => filter === 'all' || (filter === 'expenses' ? i.e : i.s))
 
   return (
     <main className="app">
       <Title>Activity</Title>
-      <input className="input search" type="search" placeholder="🔍  Search expenses" value={query}
-        onChange={e => setQuery(e.target.value)} aria-label="Search expenses" />
+      <button className="input search search-btn" onClick={() => go('/search')}>🔍  Search, or filter by date, person, group</button>
       <div className="pills" role="tablist">
         {(['all', 'expenses', 'payments'] as const).map(f => (
           <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}>{f[0].toUpperCase() + f.slice(1)}</button>
@@ -52,17 +44,16 @@ export function Activity({ me }: { me: string }) {
       </div>
       {error && <Oops error={error} retry={reload} />}
       {!data && !error && <Skeleton hero={false} rows={6} />}
-      {found.data && !items.length && <p className="muted">No expenses match “{query.trim()}”.</p>}
-      {data && !found.data && !items.length && <div className="empty"><span style={{ fontSize: 40 }}>🌊</span><strong>Your feed is quiet</strong>
+      {data && !items.length && <div className="empty"><span style={{ fontSize: 40 }}>🌊</span><strong>Your feed is quiet</strong>
         <span className="muted">Add an expense or settle up with a friend and it shows up here.</span></div>}
-      {filter === 'all' && !found.data && !!data?.notices.length && <>
+      {filter === 'all' && !!data?.notices.length && <>
         <h2 className="section-title">For you</h2>
         <ul className="list">
           {data.notices.slice(0, more ? 20 : 5).map(n => (
             <li key={n.id}>
               <button className={`row notice${n.is_read ? '' : ' unread'}`} onClick={() => { const u = noticeUrl(n); if (u) go(u) }}>
                 <span className="emoji">{NOTICE_ICON[n.type] ?? '🔔'}</span>
-                <span className="main"><span className="title">{n.body ?? 'Something changed'}</span><span className="sub">{ago(n.created_at)}</span></span>
+                <span className="main"><span className="title">{n.body ?? 'Something changed'}</span><span className="sub"><i className="when">{whenAt(n.created_at)}</i></span></span>
               </button>
             </li>
           ))}
@@ -77,7 +68,7 @@ export function Activity({ me }: { me: string }) {
               <span className="emoji">{catEmoji(i.e.category)}</span>
               <span className="main">
                 <span className="title">{name(i.e.paid_by)} added “{i.e.title}”</span>
-                <span className="sub">{i.e.paid_by === me ? 'Paid by you · others owe their share' : "You're in this split"} · {ago(i.at)}</span>
+                <span className="sub">{i.e.paid_by === me ? 'Paid by you · others owe their share' : "You're in this split"} · <i className="when">{when(i.e.spent_on, i.e.created_at)}</i></span>
               </span>
               <span className="end num"><strong>{formatCAD(toCentsN(i.e.cad_amount))}</strong></span>
             </button>
@@ -87,6 +78,81 @@ export function Activity({ me }: { me: string }) {
         ))}
       </ul>
       {pay && <PaymentSheet me={me} s={pay} who={name} group={groupLabel(pay, data?.groups ?? {})}
+        onClose={() => setPay(null)} onDone={() => { setPay(null); reload() }} />}
+    </main>
+  )
+}
+
+/* ---------------- Search ---------------- */
+
+const ANY: Filters = { text: '', from: '', to: '', person: '', group: '' }
+
+/** Expenses and payments, filtered by words, dates, person and group. Everything loads once and filters here. */
+// ponytail: up to 1000 of each, filtered in the browser; a server-side search if anyone gets past that.
+export function Search({ me }: { me: string }) {
+  const { data, error, reload } = useLoad(async () => {
+    const [ex, st, splits, groups, people] = await Promise.all([api.allExpenses(), api.settlements(me), api.allSplits(), api.myGroups(me), api.friends(me)])
+    const inIt: Record<string, string[]> = {}
+    for (const s of splits) (inIt[s.expenseId] ??= []).push(s.userId)
+    return { ex, st, inIt, groups, users: byId(people) }
+  }, [me])
+  const [f, setF] = useState<Filters>(ANY)
+  const [pay, setPay] = useState<Settlement | null>(null)
+  const set = (k: keyof Filters, v: string) => setF(x => ({ ...x, [k]: x[k] === v && (k === 'person' || k === 'group') ? '' : v }))
+  const name = (id: string) => (id === me ? 'You' : displayName(data?.users[id]))
+  const names = groupNames(data?.groups ?? [])
+
+  const items: Item[] = !data ? [] : [
+    ...data.ex.filter(e => matches({ title: e.title, day: e.spent_on, people: [e.paid_by, ...(data.inIt[e.id] ?? [])], group: e.group_id }, f))
+      .map(e => ({ id: e.id, at: e.created_at || e.spent_on, e })),
+    ...data.st.filter(s => matches({ title: `${name(s.from_user_id)} paid ${name(s.to_user_id)}`, day: new Date(s.settled_at).toLocaleDateString('en-CA'),
+      people: [s.from_user_id, s.to_user_id], group: s.group_id }, f)).map(s => ({ id: s.id, at: s.settled_at, s })),
+  ].sort((a, b) => b.at.localeCompare(a.at))
+  const spent = items.reduce((t, i) => t + (i.e ? toCentsN(i.e.cad_amount) : 0), 0)
+  const filtered = JSON.stringify(f) !== JSON.stringify(ANY)
+
+  return (
+    <main className="app">
+      <header className="top"><button className="icon-btn" aria-label="Back" onClick={() => back('/activity')}>←</button><h1>Search</h1>
+        {filtered && <button className="link-btn" onClick={() => setF(ANY)}>Clear</button>}</header>
+      <input className="input search" type="search" autoFocus placeholder="🔍  Words in the title or a name" value={f.text}
+        onChange={e => set('text', e.target.value)} aria-label="Search words" />
+      <div className="date-range">
+        <label><span className="muted small">From</span><input className="input" type="date" value={f.from} max={f.to || undefined} onChange={e => set('from', e.target.value)} /></label>
+        <label><span className="muted small">To</span><input className="input" type="date" value={f.to} min={f.from || undefined} onChange={e => set('to', e.target.value)} /></label>
+      </div>
+      {data && <>
+        <div className="pick-rail" role="group" aria-label="Person">
+          {Object.values(data.users).filter(u => u.id !== me).map(u => (
+            <button key={u.id} type="button" className="pick" aria-pressed={f.person === u.id} onClick={() => set('person', u.id)}>
+              <Avatar user={u} size={20} /> {displayName(u).split(' ')[0]}</button>
+          ))}
+        </div>
+        <div className="pick-rail" role="group" aria-label="Group">
+          <button type="button" className="pick group" aria-pressed={f.group === 'none'} onClick={() => set('group', 'none')}>👤 No group</button>
+          {data.groups.map(g => <button key={g.id} type="button" className="pick group" aria-pressed={f.group === g.id} onClick={() => set('group', g.id)}>{g.emoji} {g.name}</button>)}
+        </div>
+      </>}
+      {error && <Oops error={error} retry={reload} />}
+      {!data && !error && <Skeleton hero={false} rows={6} />}
+      {data && <p className="muted small">{items.length} result{items.length === 1 ? '' : 's'}{spent ? ` · ${formatCAD(spent)} in expenses` : ''}</p>}
+      <ul className="list">
+        {items.map((i, n) => i.e ? (
+          <li key={i.id} style={vars(n)}>
+            <button className="row" onClick={() => go(`/e/${i.e!.id}`)}>
+              <span className="emoji">{catEmoji(i.e.category)}</span>
+              <span className="main">
+                <span className="title">{i.e.title}</span>
+                <span className="sub">{name(i.e.paid_by)} paid · {i.e.group_id ? names[i.e.group_id] ?? 'A group' : 'No group'} · <i className="when">{when(i.e.spent_on, i.e.created_at)}</i></span>
+              </span>
+              <span className="end num"><strong>{formatCAD(toCentsN(i.e.cad_amount))}</strong></span>
+            </button>
+          </li>
+        ) : (
+          <PaymentRow key={i.id} me={me} s={i.s!} who={name} group={groupLabel(i.s!, names)} onOpen={() => setPay(i.s!)} style={vars(n)} />
+        ))}
+      </ul>
+      {pay && <PaymentSheet me={me} s={pay} who={name} group={groupLabel(pay, names)}
         onClose={() => setPay(null)} onDone={() => { setPay(null); reload() }} />}
     </main>
   )
@@ -304,6 +370,7 @@ export function Profile({ me }: { me: string }) {
   const [bye, setBye] = useState(false)
   const [currency, setCurrency] = useState(() => localStorage.getItem('currency') || 'CAD')
   const [sound, setSound] = useState(() => localStorage.getItem('sound') !== 'off')
+  const [popups, setPopups] = useState(() => localStorage.getItem('popups') !== 'off')
   const [mute, setMute] = useState<string[] | null>(null) // null: as saved
   const [photoBusy, setPhotoBusy] = useState(false)
 
@@ -378,6 +445,10 @@ export function Profile({ me }: { me: string }) {
         <label className="card toggle-row" style={{ marginTop: 8 }}>
           <span>Coin sound<span className="muted small" style={{ display: 'block' }}>When money is added or paid while ChipIn is open</span></span>
           <input type="checkbox" role="switch" checked={sound} onChange={e => { setSound(e.target.checked); localStorage.setItem('sound', e.target.checked ? 'on' : 'off'); if (e.target.checked) coin() }} />
+        </label>
+        <label className="card toggle-row" style={{ marginTop: 8 }}>
+          <span>Pop-ups inside the app<span className="muted small" style={{ display: 'block' }}>Screens update by themselves either way</span></span>
+          <input type="checkbox" role="switch" checked={popups} onChange={e => { setPopups(e.target.checked); localStorage.setItem('popups', e.target.checked ? 'on' : 'off') }} />
         </label>
 
         <h2 className="section-title">Password</h2>

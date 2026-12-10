@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chipScore, equalSplit, formatMoney, itemSplit, nextDue, toCadCents, personality, parseAddParams, parseCSV, parseReceiptTotal, simplifyDebts, splitwiseBalances, toCents, toCSV, weightedSplit } from './money'
+import { chipScore, equalSplit, matches, when, whenAt, formatMoney, itemSplit, nextDue, toCadCents, personality, parseAddParams, parseCSV, parseReceiptTotal, simplifyDebts, splitwiseBalances, toCents, toCSV, weightedSplit } from './money'
 
 describe('weightedSplit', () => {
   it('splits by shares and always sums to the total', () => {
@@ -154,5 +154,54 @@ describe('other currencies', () => {
     expect(toCadCents(1000, 1.4)).toBe(1400)
     expect(toCadCents(333, 1.4262)).toBe(475) // 474.92
     expect(toCadCents(1250, 1)).toBe(1250)
+  })
+})
+
+describe('when', () => {
+  const now = new Date(2026, 11, 9, 15, 0)  // Wed Dec 9 2026, 3:00 PM local
+  const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString()
+  it('today: how long ago', () => {
+    expect(when('2026-12-09', at(9, 14, 55), now)).toBe('5m ago')
+    expect(when('2026-12-09', at(9, 12, 10), now)).toBe('2h ago')
+    expect(when('2026-12-09', at(9, 15, 0), now)).toBe('just now')
+    expect(when('2026-12-09', null, now)).toBe('Today')
+  })
+  it('this week: day and time', () => {
+    expect(when('2026-12-08', at(8, 21, 10), now)).toMatch(/^Yesterday 9:10\s?PM$/i)
+    expect(when('2026-12-08', null, now)).toBe('Yesterday')
+    expect(when('2026-12-06', at(6, 19, 5), now)).toMatch(/^Sun 7:05\s?PM$/i)
+  })
+  it('older: just the date; another year adds it', () => {
+    expect(when('2026-12-02', at(2, 19, 5), now)).toBe('Dec 2')
+    expect(when('2025-12-02', null, now)).toBe('Dec 2, 2025')
+  })
+  it('back-dated: no time from the day it was added', () => {
+    expect(when('2026-12-06', at(9, 14, 0), now)).toBe('Sun')
+    expect(when('2026-12-08', at(9, 14, 0), now)).toBe('Yesterday')
+  })
+  it('payments by timestamp', () => {
+    expect(whenAt(at(8, 9, 0), now)).toMatch(/^Yesterday 9:00\s?AM$/i)
+  })
+})
+
+describe('matches', () => {
+  const any = { text: '', from: '', to: '', person: '', group: '' }
+  const r = { title: 'Groceries at No Frills', day: '2026-12-05', people: ['a', 'b'], group: 'g1' }
+  it('no filters: everything', () => expect(matches(r, any)).toBe(true))
+  it('text, any case, part of the title', () => {
+    expect(matches(r, { ...any, text: ' frills ' })).toBe(true)
+    expect(matches(r, { ...any, text: 'rent' })).toBe(false)
+  })
+  it('dates are inclusive', () => {
+    expect(matches(r, { ...any, from: '2026-12-05', to: '2026-12-05' })).toBe(true)
+    expect(matches(r, { ...any, from: '2026-12-06' })).toBe(false)
+    expect(matches(r, { ...any, to: '2026-12-04' })).toBe(false)
+  })
+  it('person and group', () => {
+    expect(matches(r, { ...any, person: 'b' })).toBe(true)
+    expect(matches(r, { ...any, person: 'c' })).toBe(false)
+    expect(matches(r, { ...any, group: 'g1' })).toBe(true)
+    expect(matches(r, { ...any, group: 'none' })).toBe(false)
+    expect(matches({ ...r, group: null }, { ...any, group: 'none' })).toBe(true)
   })
 })

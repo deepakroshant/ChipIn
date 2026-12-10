@@ -53,7 +53,7 @@ export default function Home({ me }: { me: string }) {
             </div>
             <div className="muted small">{!data ? '\u00a0' : net < 0 ? 'you owe money ↓' : net > 0 ? "you're owed money ↑" : 'all settled up'}</div>
           </div>
-          <Mascot cents={net} size={64} />
+          <Mascot cents={net} size={64} explain={!balancesHidden()} />
         </div>
         <div className="hero-actions">
           <button className="btn" onClick={() => go('/add')}>💸 Split</button>

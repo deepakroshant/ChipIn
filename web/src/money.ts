@@ -204,3 +204,36 @@ export function nextDue(iso: string, every: string): string {
 
 /** Currencies the Add expense picker offers. Balances always add up in CAD. */
 export const CURRENCIES = ['CAD', 'USD', 'EUR', 'GBP', 'INR', 'MXN', 'JPY', 'AUD', 'CHF', 'CNY']
+
+/**
+ * When something happened, short: "5m ago", "Yesterday 9:10 PM", "Tue 7:05 PM", "Dec 2", "Dec 2, 2025".
+ * `day` is the date it's for (YYYY-MM-DD); `at` is when it was added. The time shows only when it was added
+ * on that same day, so a back-dated expense never shows a misleading time. Time follows the phone's locale.
+ */
+export function when(day: string, at?: string | null, now = new Date()): string {
+  const local = (d: Date) => d.toLocaleDateString('en-CA')
+  const back = Math.round((Date.parse(local(now) + 'T12:00:00') - Date.parse(day + 'T12:00:00')) / 864e5)
+  const t = at ? new Date(at) : null
+  const timed = t && local(t) === day ? t : null
+  const time = timed ? ' ' + timed.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''
+  const d = new Date(day + 'T12:00:00')
+  if (back === 0) {
+    if (!timed) return 'Today'
+    const m = Math.max(0, Math.round((now.getTime() - timed.getTime()) / 6e4))
+    return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : `${Math.floor(m / 60)}h ago`
+  }
+  if (back === 1) return 'Yesterday' + time
+  if (back > 1 && back < 7) return d.toLocaleDateString('en-CA', { weekday: 'short' }) + time
+  return d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) })
+}
+/** when() for something that has only a timestamp (a payment). */
+export const whenAt = (at: string, now = new Date()) => when(new Date(at).toLocaleDateString('en-CA'), at, now)
+
+/** Search filters: '' means any. group 'none' = outside groups. Dates are YYYY-MM-DD, inclusive. */
+export type Filters = { text: string; from: string; to: string; person: string; group: string }
+export type Findable = { title: string; day: string; people: string[]; group: string | null }
+export function matches(r: Findable, f: Filters): boolean {
+  const t = f.text.trim().toLowerCase()
+  return (!t || r.title.toLowerCase().includes(t)) && (!f.from || r.day >= f.from) && (!f.to || r.day <= f.to)
+    && (!f.person || r.people.includes(f.person)) && (!f.group || (f.group === 'none' ? !r.group : r.group === f.group))
+}

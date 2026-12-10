@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { formatCAD, fromCents, toCents, type Cents } from './money'
+import { formatCAD, fromCents, toCents, whenAt, type Cents } from './money'
 import { api, displayName, supabase, toCentsN, type AppUser, type Notice, type Settlement } from './supabase'
 
 // ponytail: 20-line router; swap for react-router if routes grow past a handful
@@ -140,6 +140,28 @@ export function Oops({ error, retry }: { error: string; retry: () => void }) {
   )
 }
 
+/** Pull down at the top of any screen to reload it. Not inside sheets or while scrolled. */
+export function PullToRefresh() {
+  const [pull, setPull] = useState(0)  // px dragged, 0 = hidden
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let y0: number | null = null, d = 0
+    const start = (e: TouchEvent) => {
+      y0 = scrollY <= 0 && !(e.target as Element).closest('.sheet, input, textarea, select') ? e.touches[0].clientY : null
+    }
+    const move = (e: TouchEvent) => { if (y0 === null) return; d = Math.max(0, e.touches[0].clientY - y0); setPull(Math.min(d, 110)) }
+    const end = () => {
+      if (y0 !== null && d > 70) { setBusy(true); refresh(); setTimeout(() => { setBusy(false); setPull(0) }, 700) } else setPull(0)
+      y0 = null; d = 0
+    }
+    addEventListener('touchstart', start, { passive: true }); addEventListener('touchmove', move, { passive: true }); addEventListener('touchend', end); addEventListener('touchcancel', end)
+    return () => { removeEventListener('touchstart', start); removeEventListener('touchmove', move); removeEventListener('touchend', end); removeEventListener('touchcancel', end) }
+  }, [])
+  if (!pull && !busy) return null
+  return <div className={`ptr${busy ? ' busy' : ''}`} role="status" aria-label={busy ? 'Refreshing' : 'Pull to refresh'}
+    style={{ '--p': Math.min(pull / 70, 1) } as React.CSSProperties}>↻</div>
+}
+
 /** A pill just above the tab bar while there's no connection. Screens keep showing what was saved (service worker). */
 export function OfflineBar() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -151,26 +173,37 @@ export function OfflineBar() {
   return online ? null : <div className="offline" role="status">📡 Offline · showing what was saved</div>
 }
 
-export // Same list as the iOS BankApp (Services/SettlementService.swift): app link + website fallback.
-const BANKS = [
-  ['TD', 'tdct://', 'https://www.td.com/ca/en/personal-banking'],
-  ['RBC', 'rbcmobile://', 'https://www.rbcroyalbank.com/ways-to-bank/online-banking/'],
+// [name, opens the app, website]. The app addresses come from each bank's own apple-app-site-association file
+// (checked 2026-12-09): tapping one opens the bank's app when it's installed, its website when not. Only
+// Scotiabank uses an app scheme (confirmed on an iPhone); a wrong scheme makes Safari show an error, so banks
+// with no published app address just open their website.
+export const BANKS = [
+  ['TD', 'https://www.td.com/ul/mb/home', 'https://www.td.com/ca/en/personal-banking'],
+  ['RBC', 'https://www.rbcroyalbank.com/ways-to-bank/online-banking/', 'https://www.rbcroyalbank.com/ways-to-bank/online-banking/'],
   ['Scotiabank', 'scotiabank://', 'https://www.scotiabank.com/ca/en/personal.html'],
-  ['BMO', 'bmo://', 'https://www.bmo.com/en-ca/main/personal/online-banking/'],
-  ['CIBC', 'cibc://', 'https://www.cibc.com/en/personal-banking/ways-to-bank/online-banking.html'],
-  ['Tangerine', 'tangerine://', 'https://www.tangerine.ca/en/'],
-  ['EQ Bank', 'eqbank://', 'https://www.eqbank.ca/'],
-  ['Wealthsimple', 'wealthsimple://', 'https://www.wealthsimple.com/en-ca'],
+  ['BMO', 'https://www1.bmo.com/launch-app', 'https://www.bmo.com/en-ca/main/personal/online-banking/'],
+  ['CIBC', 'https://www.cibconline.cibc.com/ebm-resources/online-banking/client/index.html', 'https://www.cibc.com/en/personal-banking/ways-to-bank/online-banking.html'],
+  ['Tangerine', 'https://www.tangerine.ca/applink', 'https://www.tangerine.ca/en/'],
+  ['EQ Bank', 'https://www.eqbank.ca/', 'https://www.eqbank.ca/'],
+  ['Wealthsimple', 'https://app.wealthsimple.com/74rd/', 'https://www.wealthsimple.com/en-ca'],
 ] as const
 
-/** Pay in my bank's app: copy their Interac contact first (to paste in the app), then open it.
- *  No app on this phone (the link does nothing): its website after a moment. Remembers the bank. */
-export function openBank(name: string, contact?: string) {
-  const b = BANKS.find(x => x[0] === name); if (!b) return
-  localStorage.setItem('bank', name)
-  if (contact) navigator.clipboard?.writeText(contact).then(() => toast(`Copied ${contact} · paste it in ${name}`, { icon: '📋' }), () => {})
-  location.href = b[1]
-  setTimeout(() => { if (document.visibilityState === 'visible') window.open(b[2], '_blank') }, 1500)
+/** A real link to my bank's app (web app links only open the app from a real tap, not from a script).
+ *  Tapping copies their Interac contact first, to paste in the app, and remembers the bank. */
+export function BankLink({ name, contact, className, children }: { name: string; contact?: string; className?: string; children?: ReactNode }) {
+  const b = BANKS.find(x => x[0] === name); if (!b) return null
+  const scheme = !b[1].startsWith('https:')
+  return (
+    <a className={className} href={b[1]} target={scheme ? undefined : '_blank'} rel="noreferrer" onClick={() => {
+      localStorage.setItem('bank', name)
+      if (contact) navigator.clipboard?.writeText(contact).then(() => toast(`Copied ${contact} · paste it in ${name}`, { icon: '📋' }), () => {})
+    }}>{children ?? name}</a>
+  )
+}
+
+/** Copy a value with a toast; for the Interac email and amount. */
+export function copy(text: string, what: string) {
+  navigator.clipboard?.writeText(text).then(() => toast(`Copied ${what}`, { icon: '📋' }), () => toast("Couldn't copy. Long-press to copy instead.", { icon: '⚠️' }))
 }
 
 /** Something changed (a notice arrived, a payment was deleted): every loaded screen fetches again. */
@@ -326,7 +359,7 @@ export function InstallSheet({ how, onClose }: { how: How; onClose: () => void }
 export const balancesHidden = () => localStorage.getItem('hideBalances') === '1'
 
 /** Chip, the ChipIn mascot (port of ChipMascotView.swift): mood follows your balance. Tap to bounce. */
-export function Mascot({ cents, size = 64 }: { cents: Cents; size?: number }) {
+export function Mascot({ cents, size = 64, explain }: { cents: Cents; size?: number; explain?: boolean }) {
   const id = useId()
   const [bounce, setBounce] = useState(false)
   const mood = cents > 5000 ? 'happy' : cents < -5000 ? 'stressed' : 'neutral'
@@ -335,7 +368,13 @@ export function Mascot({ cents, size = 64 }: { cents: Cents; size?: number }) {
   return (
     <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-label={`Chip looks ${mood}`}
       className={`mascot${bounce ? ' bounce' : ''}`} style={{ '--glow': c } as React.CSSProperties}
-      onClick={() => setBounce(true)} onAnimationEnd={e => e.animationName === 'bounce' && setBounce(false)}>
+      onClick={() => {
+        setBounce(true)
+        if (!explain) return
+        const why = mood === 'stressed' ? `You owe ${formatCAD(-cents)} overall, so Chip is stressed`
+          : mood === 'happy' ? `You're owed ${formatCAD(cents)} overall, so Chip is happy` : 'Within $50 either way, so Chip is calm'
+        toast(`${why}. Owe over $50: stressed · within $50: calm · owed over $50: happy.`, { icon: '🟠' })
+      }} onAnimationEnd={e => e.animationName === 'bounce' && setBounce(false)}>
       <defs>
         <radialGradient id={`${id}b`} cx=".35" cy=".28" r=".75">
           <stop offset="0" stopColor={c} stopOpacity=".95" /><stop offset=".55" stopColor={c} /><stop offset="1" stopColor={c} stopOpacity=".65" />
@@ -418,7 +457,7 @@ export function PaymentRow({ me, s, who, group, onOpen, style }: {
         <span className="emoji">💸</span>
         <span className="main">
           <span className="title">{who(s.from_user_id)} paid {s.to_user_id === me ? 'you' : who(s.to_user_id)}</span>
-          <span className="sub">{group} · {ago(s.settled_at)}</span>
+          <span className="sub">{group} · <i className="when">{whenAt(s.settled_at)}</i></span>
         </span>
         <span className="end num pos"><strong>{formatCAD(toCentsN(s.amount))}</strong></span>
       </button>
@@ -518,17 +557,19 @@ export function SettleSheet({ me, from, to, cents, groupId, onClose, onDone }: {
       {error && <p className="error">{error}</p>}
       {iPay && !!value && <>
         <p className="muted small" style={{ margin: '4px 0 8px' }}>
-          {interacTo ? <>Send by Interac to <b style={{ color: 'var(--text)' }}>{interacTo}</b>, then record it below.</> : <>{displayName(to)} hasn't added an Interac email. Ask them for it.</>}
+          {interacTo ? <>Send <b style={{ color: 'var(--text)' }}>{formatCAD(value)}</b> by Interac to <b style={{ color: 'var(--text)' }}>{interacTo}</b>, then record it below.</> : <>{displayName(to)} hasn't added an Interac email. Ask them for it.</>}
         </p>
+        <div className="pills" style={{ marginBottom: 8 }}>
+          {interacTo && <button type="button" onClick={() => copy(interacTo, interacTo)}>📋 Copy email</button>}
+          <button type="button" onClick={() => copy(fromCents(value), formatCAD(value))}>📋 Copy amount</button>
+        </div>
         {bank && !pickBank
           ? <div className="stack" style={{ marginBottom: 8 }}>
-              <button className="btn block" onClick={() => openBank(bank, interacTo)}>🏦 Pay {formatCAD(value)} in {bank}</button>
+              <BankLink name={bank} contact={interacTo} className="btn block">🏦 Pay {formatCAD(value)} in {bank}</BankLink>
               <button className="link-btn" onClick={() => setPickBank(true)}>Use a different bank</button>
             </div>
-          : <div className="bank-grid" style={{ marginBottom: 10 }}>
-              {BANKS.map(([name]) => (
-                <button key={name} className="bank" onClick={() => { setBank(name); setPickBank(false); openBank(name, interacTo) }}>{name}</button>
-              ))}
+          : <div className="bank-grid" style={{ marginBottom: 10 }} onClick={e => { const n = (e.target as Element).closest('a')?.textContent; if (n) { setBank(n); setPickBank(false) } }}>
+              {BANKS.map(([name]) => <BankLink key={name} name={name} contact={interacTo} className="bank pick-bank" />)}
             </div>}
       </>}
       <div className="stack">
