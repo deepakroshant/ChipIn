@@ -346,8 +346,9 @@ export function InstallSheet({ how, onClose }: { how: How; onClose: () => void }
           <li>Tap <b>Add</b>. ChipIn now opens full screen, like an app.</li>
         </> : <>
           <li>In Chrome, tap <b>⋮</b> at the top right.</li>
-          <li>Tap <b>Add to home screen</b> (or <b>Install app</b>).</li>
-          <li>Tap <b>Install</b>. ChipIn now sits with your other apps and opens full screen.</li>
+          <li>Tap <b>Install app</b> (or <b>Add to home screen</b>), not <b>Create shortcut</b>.</li>
+          <li>Tap <b>Install</b> and give it up to a minute. ChipIn then sits with your other apps and opens full screen.</li>
+          <li>Not on your home screen? Swipe up to your apps and drag ChipIn out.</li>
         </>}
       </ol>
       <button className="btn block" onClick={onClose}>Got it</button>
